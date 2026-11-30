@@ -2,6 +2,7 @@ from ..core.efficiency import epl_efficiency
 from ..core.sport import Sport
 from .data.download import download
 from .data.features import SCHEMA
+from .lineup import LINEUP
 
 # Football Elo (EloParams(mov="football"): World Football Elo's goal-difference multiplier, so a
 # draw moves ratings), tuned by scripts/epl_elo_tune.py on 2006-2016 with 2001-2005 as burn-in, all
@@ -20,6 +21,7 @@ SPORT = Sport(
     download=download,
     efficiency=epl_efficiency,
     cold_start=True,
+    lineup=LINEUP,
     transformer={"min_history": 0, "drop_older_than": 2},
     elo={
         "k": 15.0,

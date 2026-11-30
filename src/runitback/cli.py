@@ -555,6 +555,24 @@ def epl_download(start: int = typer.Option(2020, help="first season (the year it
     typer.echo(f"{len(players)} appearances, seasons {players.season.min()}-{players.season.max()} -> {out}")
 
 
+@epl.command("player-values")
+def epl_player_values(players: Path = typer.Option(None, help="the appearances table (default: "
+                                                              "data/epl/players.parquet, from `epl download`)"),
+                      out: Path = typer.Option(Path("player_values/epl"), help="output directory")):
+    """Player values and lineups for the wager model: pv.parquet (each game's lineup projected from the
+    team's previous game, leak-free) and pv_actual.parquet (the actual lineup, known at team-sheet time:
+    a documented leak), plus levels.parquet (runitback.epl.player_values)."""
+    import pandas as pd
+
+    from .epl import player_values as pv
+    _log()
+    table = pd.read_parquet(players or EPL_DATA / "players.parquet")
+    report = pv.write(pv.build(table), out)
+    typer.echo(f"{report['rows']} of {report['team_games']} team-games -> {out}")
+    typer.echo("projected vs actual lineup level, by group: " + ", ".join(
+        f"{g} r={report[f'{g}_corr']:.2f}" for g in pv.GROUPS))
+
+
 # ---------------------------------------------------------------- NHL
 
 @nhl.command("download")
