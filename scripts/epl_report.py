@@ -14,6 +14,9 @@ close (`book`).
   `arms` to give the workflow's `final` stage. Nothing here looks at 2022-2026.
 - `baselines` (2022-2026): the baselines on the test seasons, and the noise floor: how far apart four seeds of
   the same transformer land, which any 1-seed difference has to beat.
+- `lineup` (2022-2026, 4-seed ensembles): the player-data arms against the default transformer, with the games
+  in which the lineup moved most (the top quarter by the size of both teams' changes vs their recent lineups,
+  from `--pv`, the table of actual lineups) scored apart: that is where lineup information could matter.
 - `final` (2022-2026, 4-seed ensembles): each arm against the reference, with a promotion verdict (the CI of its
   RPS difference includes 0 or favors the arm), by season, and on a promoted club's first games.
 """
@@ -24,6 +27,7 @@ import re
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -35,6 +39,7 @@ from runitback.wager.core.metrics import (
     three_way_scores,
 )
 from runitback.wager.core.sport import get_sport
+from runitback.wager.epl.lineup import LINEUP
 from runitback.wager.experiments import (
     ablation_table,
     common_games,
@@ -206,13 +211,39 @@ def final_report(results: dict[str, pd.DataFrame], reference: str, games: pd.Dat
     return text
 
 
+def moved_games(results: dict[str, pd.DataFrame], reference: str, pv: pd.DataFrame, share: float = 0.25) -> set:
+    """Ids of the ``share`` of games in which the two lineups moved most: the sum, over both teams, of the
+    absolute changes of the four group levels vs the team's recent lineups (price points), from the table of
+    actual lineups. Games without a row for a team count the other team's alone."""
+    changes = [f"_pv_{i}" for i in LINEUP.changes]
+    size = pv.set_index(["game_id", "team"])[changes].abs().sum(axis=1)
+    frame = results[reference][["game_id", "team", "opp_team"]]
+    home = size.reindex(pd.MultiIndex.from_arrays([frame["game_id"], frame["team"]])).to_numpy()
+    away = size.reindex(pd.MultiIndex.from_arrays([frame["game_id"], frame["opp_team"]])).to_numpy()
+    moved = pd.Series(np.nan_to_num(home) + np.nan_to_num(away), index=frame["game_id"].to_numpy())
+    return set(moved[moved >= moved.quantile(1 - share)].index)
+
+
+def lineup_report(results: dict[str, pd.DataFrame], reference: str, games: pd.DataFrame | None, pv: pd.DataFrame) -> str:
+    """:func:`final_report` and, apart, the games in which the lineup moved most and the others."""
+    text = final_report(results, reference, games)
+    moved = moved_games(results, reference, pv)
+    for title, keep in (("moved most (the top quarter)", True), ("moved least (the other three quarters)", False)):
+        subset = {n: f[f["game_id"].isin(moved) == keep] for n, f in results.items()}
+        table = ablation_table(subset, SPORT, reference)
+        text += f"\n### Games in which the lineup {title}: {int(table['n'].max())} games\n\n" + format_table(table) + "\n"
+        text += "\n" + verdict(table, reference) + "\n"
+    return text
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("stage", choices=["screen", "baselines", "final"])
+    parser.add_argument("stage", choices=["screen", "baselines", "final", "lineup"])
     parser.add_argument("root", type=Path, help="the directory of <config>/<season>.csv")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--reference", default="elo", help="the reference arm (final)")
     parser.add_argument("--games", type=Path, help="the processed games table (final: promoted clubs' games)")
+    parser.add_argument("--pv", type=Path, help="the table of actual lineups (lineup: the games where it moved)")
     parser.add_argument("--seasons", type=int, nargs="+")
     args = parser.parse_args()
     seasons = args.seasons or STAGE_SEASONS.get(args.stage, [2022, 2023, 2024, 2025, 2026])
@@ -228,7 +259,12 @@ def main() -> None:
         games = pd.read_csv(args.games) if args.games else None
         if args.reference not in results:
             raise SystemExit(f"the reference arm {args.reference!r} has no results in {args.root}")
-        text = final_report(results, args.reference, games)
+        if args.stage == "lineup":
+            if args.pv is None:
+                raise SystemExit("the lineup stage needs --pv, the table of actual lineups (pv_actual.parquet)")
+            text = lineup_report(results, args.reference, games, pd.read_parquet(args.pv))
+        else:
+            text = final_report(results, args.reference, games)
     if args.out:
         args.out.write_text(text)
     print(text)

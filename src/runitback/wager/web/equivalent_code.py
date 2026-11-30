@@ -57,7 +57,8 @@ EQUIVALENT_CODE: dict[str, tuple[str, ...]] = {
     # core/metrics.py, core/evaluation.calibrate, core/predictor.py, backtest.py, experiments.py,
     # tune.py and staking.py's 1X2 market), EloParams' football rule (models/baselines.py) and cold start
     # (Sport.cold_start, the transformer's drop_older_than / eff2 / draws market tokens, TransformerModel's
-    # distribution ranges, rps_weight, experiments' `family`), every
+    # distribution ranges, rps_weight, experiments' `family`, PairHead's `total_output`: None keeps the old
+    # routing), every
     # new branch of which is off for a schema without draws, for EloParams' defaults and for a Sport
     # without cold_start. The only
     # production transformers that read the Elo tokens are cfb, cbb and wcbb (``opponent_strength``),
@@ -66,35 +67,35 @@ EQUIVALENT_CODE: dict[str, tuple[str, ...]] = {
     # two-outcome outputs). The code of main after #110 and #111, #110, and before; regenerate with
     # scripts/equivalent_code.py after any later change to hashed code.
     # nfl
-    "e0700a1b3bddcd9b777d629cde6cf60c247588bfc45ecd33d7e7e28f6af1a578": (
+    "e2038aaaa30072d7f7eb39f92bb21b605f105c23c275084d3a957207299ae636": (
         "85e0396c4305482d5f903225c2d6c9e9ce03cfaea557ead52466581c2113b300",
     ),
     # cfb
-    "5080b7bb61c9deb06bdef57d9425c875236bb1904ebe5debadb7b858c223e8a0": (
+    "b6d8e046697c1c71a61149a317478ba94e58de307b604aa06e3c736b32cd3a71": (
         "0df622ddd4b4f59d2c71f8e843dcabee2c1b0abd7fb9390eeacbad591df6ae6e",
     ),
     # nba
-    "576d183d998ac8161309e2596652e61daf244d69f1f9aa21c623806d33a39485": (
+    "801bfa9307567690d915f7080d667c3a7d6363ca5216086d2b65c7d8f91342fb": (
         "f7a55e00c54bbfadb186faac858a3adfdf892fdec2e92dec284b544aaaa76693",
     ),
     # cbb
-    "4d68bd949b29e0ac0c980c7fb82cca65f08aaf492b17eefeb568445a5ac8f7a8": (
+    "ab7def35c4bdd19d23ff0e82eba3873e15f0110ea34e5e6cdca60f9c07557d2f": (
         "95fe4dd6de56ca91ffcda43e97a9cb45e016c8e89107f47bc14e35dcf8d73272",
     ),
     # wcbb
-    "8a2bea9229d7c3048f43bc83ac66d721b48b76d7cec651f963ee9fbff4aa43c8": (
+    "d4354be362530bca00075ac94e229e410f60da65ffbf761a8f3a9a9ed3fed95a": (
         "f1edc337306155a719f9b63f0191da27d1b8d5090140e70c01101103ed76303a",
     ),
     # wnba
-    "d576b284d69dbd721d357ba2d7b4da84e5a34fedf963e59df86be06d015a79a2": (
+    "93634fbbb8df3dbf020c49d62f3e554957b868c8923c3de12aa30116322e6568": (
         "08fc830245c03bdd9d5af9c7e9ebbb2724516675ef5179503db2d9893d53a16d",
     ),
     # nhl
-    "8ec7cdf1555f27accdf8b2b18cc9662f838c28b02aa0c3ef31f41d95aa80fbcc": (
+    "31f93d5d508e5ebf73df228368b40fddb60e2508ec449a581e0bd4f0df9a1d2f": (
         "8af32119569361b8600b0a8c304720903bea243105051a92fe364cb2f1417ae7",
     ),
     # mlb
-    "25ed226f87b44bf320a4dc38d9e097e833332d3c323a5c6e6ff7a8c3dc483f29": (
+    "ab7b9f85c1784bd5903c77dc5465bd604c39f2a7a6a09b385bd8aa70b47d0339": (
         "5bbf73ec765cd9d807dadb298084807a66db70646526d7a1dd4086840ff45e99",
     ),
 }

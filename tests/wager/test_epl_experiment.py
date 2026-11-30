@@ -38,7 +38,7 @@ matrix_script, arm_script, report_script = (
 def test_every_stage_names_configurations_of_the_file():
     configs = set(CONFIGS["configs"])
     for stage, spec in CONFIGS["stages"].items():
-        assert set(spec["configs"]) <= configs, stage
+        assert {c.removesuffix("_e4") for c in spec["configs"]} <= configs, stage
     screen = CONFIGS["stages"]["screen"]
     assert screen["seasons"] == [
         2017,
@@ -391,3 +391,54 @@ def test_a_report_that_scores_fewer_games_than_it_loaded_says_so(tmp_path):
     )
     scored = len(results["tf"]) // 3
     assert f"Scored on {scored} of the {len(results['tf'])} games" in text
+
+
+def pv_table(results, big_for):
+    """An actual-lineup table: every team-game's changes are 0.1 each except those of the given games (5.0)."""
+    from runitback.wager.epl.lineup import LINEUP
+
+    frame = results["tf"][["game_id", "team", "opp_team"]]
+    rows = []
+    for game, home, away in zip(frame.game_id, frame.team, frame.opp_team):
+        for team in (home, away):
+            size = 5.0 if game in big_for else 0.1
+            rows.append(
+                {
+                    "game_id": game,
+                    "team": team,
+                    **{f"_pv_{i}": size for i in LINEUP.changes},
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_moved_games_are_the_top_quarter_by_the_size_of_both_teams_changes(tmp_path):
+    write(tmp_path, {"tf": 3, "tf_e4": 3}, SCREEN_SEASONS)
+    results = experiments.load_results(str(tmp_path), ["tf", "tf_e4"], SCREEN_SEASONS)
+    ids = list(results["tf"].game_id)
+    big = set(ids[:90])  # a quarter of the 360 games
+    moved = report_script.moved_games(results, "tf", pv_table(results, big))
+    assert moved == big
+    # a team without a row (a first game) counts as no change; the other's still counts
+    pv = pv_table(results, big)
+    pv = pv[~((pv.game_id == ids[0]) & (pv.team == results["tf"].team.iloc[0]))]
+    assert ids[0] in report_script.moved_games(results, "tf", pv)
+
+
+def test_the_lineup_report_scores_the_moved_games_apart(tmp_path):
+    write(tmp_path, {"tf_e4": 3, "tf_pvc_actual_e4": 6, "tf_pvc_e4": 3}, SCREEN_SEASONS)
+    names = ["tf_e4", "tf_pvc_actual_e4", "tf_pvc_e4"]
+    results = experiments.load_results(str(tmp_path), names, SCREEN_SEASONS)
+    big = set(list(results["tf_e4"].game_id)[:90])
+    text = report_script.lineup_report(
+        results, "tf_e4", None, pv_table({"tf": results["tf_e4"]}, big)
+    )
+    assert "Games in which the lineup moved most (the top quarter): 90 games" in text
+    assert (
+        "Games in which the lineup moved least (the other three quarters): 270 games"
+        in text
+    )
+    assert (
+        text.count("| Arm | Δ RPS vs reference | Verdict |") == 3
+    )  # the whole, the moved, the rest
+    assert "`tf_pvc_actual_e4`" in text and "better: the whole CI is below 0" in text

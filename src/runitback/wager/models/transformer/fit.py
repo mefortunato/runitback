@@ -192,6 +192,10 @@ def transformer_config(
         "dropout": encoder["dropout"],
         "out_dim": 2 * outputs if distribution else outputs,
     }
+    if distribution:
+        # the lineup terms' total goes to the total's location (after the margin's two outputs), or
+        # nowhere: the second output is the margin's log-scale
+        head["total_output"] = 2 if extra else -1
     if antisymmetric:
         head |= {"antisymmetric": True, "symmetric_outputs": symmetric}
     if tokens.get("lineup"):

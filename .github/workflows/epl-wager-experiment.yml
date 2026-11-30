@@ -10,6 +10,10 @@
 #   2. `baselines`: the baselines and four seeds of the default transformer on 2022-2026 (the noise floor).
 #   3. `final`: `arms` (the reference arm and the screen's picks, e.g. `elo,tf_mkt_e4,tf_eff_e4`) on 2022-2026
 #      as 4-seed ensembles (`<name>_e4`), scored against `reference`.
+#   4. `lineup`: the player-data arms (runitback.epl.player_values) against the default transformer, on 2022-2026
+#      as 4-seed ensembles, with the swap test (one starter changed at a time: every position must move the
+#      prediction the right way). Its inputs job also downloads the Fantasy Premier League appearances and builds
+#      the lineups; the games the lineup moved most in are scored apart. No inputs needed.
 # A stage is hours of compute, so only a change to THIS file on a claude/ branch starts one (the push trigger is
 # also what makes GitHub register a workflow that is not on the default branch yet): put [skip ci] in the commit
 # message of an edit you do not mean to run. The games table is rebuilt from football-data.co.uk in the run;
@@ -25,9 +29,9 @@ on:
   workflow_dispatch:
     inputs:
       stage:
-        description: "screen (2017-2021, one seed), baselines (2022-2026) or final (2022-2026, 4-seed ensembles)"
+        description: "screen (2017-2021, one seed), baselines (2022-2026), final (2022-2026, 4-seed ensembles) or lineup (the player-data arms)"
         type: choice
-        options: [screen, baselines, final]
+        options: [screen, baselines, final, lineup]
         default: screen
       arms:
         description: "final only: comma separated arms, e.g. elo,tf_mkt_e4,tf_eff_e4 (the screen report prints them)"
@@ -88,6 +92,17 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with: { name: epl-data, path: data/epl/games.csv, retention-days: 14 }
+      - name: Player appearances (Fantasy Premier League), their values and lineups
+        if: ${{ inputs.stage == 'lineup' }}
+        run: |
+          runitback epl download --start 2020
+          runitback epl player-values --out player_values/epl
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.stage == 'lineup' }}
+        with: { name: epl-playervalues, path: player_values/epl, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.stage == 'lineup' }}
+        with: { name: epl-players, path: data/epl/players.parquet, retention-days: 14 }
 
   arms:
     needs: [plan, inputs]
@@ -107,6 +122,9 @@ jobs:
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: epl-data, path: data/epl }
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.stage == 'lineup' }}
+        with: { name: epl-playervalues, path: player_values/epl }
       - name: Backtest ${{ matrix.config }} on ${{ matrix.season }}
         env:
           CONFIG: ${{ matrix.config }}
@@ -122,8 +140,36 @@ jobs:
           path: out
           retention-days: 30
 
+  swap:
+    if: ${{ inputs.stage == 'lineup' }}
+    needs: [inputs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[wager]"
+      - uses: actions/download-artifact@v4
+        with: { name: epl-data, path: data/epl }
+      - uses: actions/download-artifact@v4
+        with: { name: epl-players, path: data/epl }
+      - uses: actions/download-artifact@v4
+        with: { name: epl-playervalues, path: player_values/epl }
+      - name: Swap test (tf_pvc_actual for 2026, fit on the seasons before it)
+        run: |
+          mkdir -p out
+          python scripts/epl_lineup_swap.py --season 2026 --config tf_pvc_actual --out out/swap_2026.csv \
+            --threads "$(nproc)"
+          cat out/swap_2026.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: epl-swap, path: out, retention-days: 30 }
+
   report:
-    needs: [inputs, arms]
+    needs: [inputs, arms, swap]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -139,19 +185,35 @@ jobs:
         with: { name: epl-data, path: data/epl }
       - uses: actions/download-artifact@v4
         with: { pattern: "arm-*", path: runs/wager, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.stage == 'lineup' }}
+        with: { name: epl-playervalues, path: player_values/epl }
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.stage == 'lineup' }}
+        continue-on-error: true
+        with: { name: epl-swap, path: runs/swap }
       - name: Score
         env:
           STAGE: ${{ inputs.stage || 'screen' }}
           REFERENCE: ${{ inputs.reference || 'elo' }}
         run: |
           ls runs/wager
+          EXTRA=""
+          if [ "$STAGE" = "lineup" ]; then
+            EXTRA="--pv player_values/epl/pv_actual.parquet"
+            REFERENCE=tf_e4
+          fi
           python scripts/epl_report.py "$STAGE" runs/wager --out runs/report.md \
-            --reference "$REFERENCE" --games data/epl/games.csv
+            --reference "$REFERENCE" --games data/epl/games.csv $EXTRA
           cat runs/report.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f runs/swap/swap_2026.md ]; then
+            { echo; echo "## Swap test (2026)"; cat runs/swap/swap_2026.md; } | tee -a runs/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: "epl-wager-${{ inputs.stage || 'screen' }}"
           path: |
             runs/report.md
             runs/wager
+            runs/swap
           retention-days: 90

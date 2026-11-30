@@ -152,6 +152,7 @@ class PairHead(nn.Module, HyperparametersMixin):
         additive_kind: tuple[int, ...] = (),
         mask_context: tuple[int, ...] = (),
         additive_init: float | None = None,
+        total_output: int | None = None,
     ):
         super().__init__()
         self.save_hyperparameters()
@@ -161,6 +162,11 @@ class PairHead(nn.Module, HyperparametersMixin):
         self.out_dim = out_dim
         self.antisymmetric = antisymmetric
         self.symmetric_outputs = tuple(symmetric_outputs)
+        # the output the additive terms' total goes to: None, as before, the second one when there is
+        # one (a model with a total head); -1 none; or the index of the total's location. A score
+        # distribution's second output is the margin's log-scale, not a total, so ``transformer_config``
+        # sets this for it (a total-signed term would otherwise narrow or widen the margin)
+        self.total_output = total_output
         self.net = nn.Sequential(
             nn.Linear(2 * in_dim + context_dim, hidden_dim),
             nn.ReLU(),
@@ -239,8 +245,9 @@ class PairHead(nn.Module, HyperparametersMixin):
             m, tot = self.additive(context)
             columns = list(out.unbind(-1))
             columns[0] = columns[0] + m
-            if len(columns) > 1:
-                columns[1] = columns[1] + tot
+            total = 1 if getattr(self, "total_output", None) is None else self.total_output
+            if 0 <= total < len(columns):
+                columns[total] = columns[total] + tot
             out = torch.stack(columns, dim=-1)
         return out.squeeze(-1) if getattr(self, "out_dim", 1) == 1 else out
 
