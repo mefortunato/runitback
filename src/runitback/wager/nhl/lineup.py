@@ -5,8 +5,8 @@ Every skater plays both ends, so forwards and defensemen each have an offense co
 for) and a defense column (expected goals against prevented), all in goals per game over
 replacement. The starting goalie has his own column (goals saved above expected). Offense adds to
 the total; defense and the goalie take it away. The goalie also has his own previous-game change
-column, since the starter is the largest swing between games. The layout is not on ``SPORT`` yet:
-H6 (the NHL wager experiments) registers it when it adds the ``pvc`` arms.
+column, since the starter is the largest swing between games. Registered on the NHL ``SPORT``
+(``Sport.lineup``) for the ``pv`` / ``pva`` / ``pvc`` lineup sets (H6, experiments/nhl).
 """
 
 from ..core.lineup import LineupSpec

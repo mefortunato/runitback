@@ -1,0 +1,30 @@
+# H6 (docs/multisport/PLAN.md): the NHL wager model with the player values (pvc: H2's skater xG
+# plus-minus and goalie GSAx on H3's projected lineups), walk-forward over the last 5 complete seasons,
+# as the NBA's N5 (experiments/nba/wager.yaml). H5 (the NHL generator and its pbp32 folds) is not merged,
+# so the arms are prod and prod_pvc; pbp32 / pbp32_pvc wait for H5. Run by
+# .github/workflows/nhl-wager-experiment.yml, which rebuilds every input in the run (games with lines,
+# events, projected lineups, weekly values), trains each 4-seed ensemble's members in jobs of their own
+# and uploads the nhl-wager-results artifact; see experiments/nhl/README.md.
+#   python scripts/wager_arm.py prod_pvc_e4 2025 --sport nhl --experiment experiments/nhl/wager.yaml
+#   prod             the S4b box-score production model (the baseline)
+#   prod_pvc         + each group's (F / D offense and defense, the starting goalie) change in
+#                    projected-lineup value vs the team's last 10 lineups, through sign-constrained
+#                    additive terms on margin and total. Leak-free: the previous game's starting goalie
+#   prod_pvc_actual  the same with the game's actual starting goalie (pv_actual.parquet): known at puck
+#                    drop, H3's documented leak. Not a promotion candidate: it measures what knowing the
+#                    confirmed starter is worth
+# The *_e4 versions average 4 seeds: promotion decisions compare _e4 with _e4 (seed noise ±0.002).
+seasons: [2022, 2023, 2024, 2025, 2026]
+baseline: prod
+configs:
+  prod: {}
+  prod_pvc:
+    model: {lineup: "player_values/nhl/pv.parquet", lineup_set: pvc}
+  prod_e4:
+    fit: {ensemble: 4}
+  prod_pvc_e4:
+    model: {lineup: "player_values/nhl/pv.parquet", lineup_set: pvc}
+    fit: {ensemble: 4}
+  prod_pvc_actual_e4:
+    model: {lineup: "player_values/nhl/pv_actual.parquet", lineup_set: pvc}
+    fit: {ensemble: 4}

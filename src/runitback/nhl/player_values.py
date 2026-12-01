@@ -567,3 +567,89 @@ def write_game_table(gv: GameValues, out: Path, players: pd.DataFrame | None = N
         tab["name"] = tab.player_id.map(players.set_index("player_id").name)
     tab.sort_values(["side", "goals_per_game_top_slot"], ascending=[True, False]).to_csv(
         out / "values_latest.csv", index=False, float_format="%.4f")
+
+
+# -- the swap test (experiments/nhl, scripts/nhl_lineup_swap.py) -------------------------------------
+
+SWAPS = ("best", "worst", "replacement", "out")
+SWAP_GROUPS = (*GROUPS, GOALIE)      # F, D and the starting goalie
+REPLACEMENT_ID = -1                  # a player with no value of his own: replacement level (a goalie: the league mean)
+
+
+def swap_lineup(rows: list[tuple[str, int, int]], group: str, kind: str, ref: int | None = None,
+                backup: int | None = None) -> list[tuple[str, int, int]] | None:
+    """A projected lineup (``(group, rank, player_id)`` rows) with its top-ranked ``group`` player changed:
+    to player ``ref`` in the same slot (``best`` / ``worst``: a regular from another team), to a
+    replacement-level player (``replacement``; a goalie: the league mean), or ruled out (``out``: a
+    skater's group-mates below him move up a slot; the starting goalie is replaced by the team's
+    ``backup``). None when the team has no such player, ``ref`` is already in the lineup, or a goalie
+    has no backup."""
+    starter = next(((g, k, p) for g, k, p in sorted(rows) if g == group and k == 0), None)
+    if starter is None:
+        return None
+    if kind == "out":
+        if group == GOALIE:
+            if backup is None or backup == starter[2]:
+                return None
+            return [(g, k, backup if (g, k, p) == starter else p) for g, k, p in rows]
+        return [(g, k - 1 if g == group and k > 0 else k, p) for g, k, p in rows if (g, k, p) != starter]
+    if kind == "replacement":
+        new = REPLACEMENT_ID
+    elif kind in ("best", "worst"):
+        if ref is None or any(p == ref for _, _, p in rows):
+            return None
+        new = ref
+    else:
+        raise ValueError(f"unknown swap {kind!r}; choose from {SWAPS}")
+    return [(g, k, new if (g, k, p) == starter else p) for g, k, p in rows]
+
+
+def swap_refs(fit: pd.DataFrame, goalie_fit: pd.DataFrame, min_toi: float, min_shots: int) -> dict:
+    """``{(group, "best" | "worst"): player_id}``: each skater group's best and worst regular by offense
+    plus defense value per 60 in ``fit`` (:func:`fit_values`), among skaters with their own coefficient on
+    both sides and at least ``min_toi`` minutes on ice in the fit's window; and the goalies' by GSAx per
+    shot (``goalie_fit``, :func:`goalie_values`) among those with at least ``min_shots`` shots."""
+    tab = fit.pivot_table(index=["player_id", "group"], columns="side", values="value_60", aggfunc="sum").dropna()
+    toi = fit.groupby("player_id").toi.min()
+    tab = tab[toi.reindex(tab.index.get_level_values(0)).to_numpy() >= min_toi]
+    value = tab.sum(axis=1)
+    out = {}
+    for g in GROUPS:
+        v = value[value.index.get_level_values(1) == g]
+        if len(v):
+            out[(g, "best")], out[(g, "worst")] = int(v.idxmax()[0]), int(v.idxmin()[0])
+    gk = goalie_fit[goalie_fit.shots >= min_shots]
+    if len(gk):
+        out[(GOALIE, "best")] = int(gk.player_id[gk.value_shot.idxmax()])
+        out[(GOALIE, "worst")] = int(gk.player_id[gk.value_shot.idxmin()])
+    return out
+
+
+def backup_goalies(played: pd.DataFrame, games: int = 10) -> dict:
+    """``{(game_id, team): player_id}``: each team-game's backup goalie, leak-free: of the goalies who
+    started the team's previous ``games`` games, the one with the most starts other than the previous
+    game's starter (the projected one; ties: the most recent). Teams with one starter have none.
+    ``played``: H3's ``played_lineups.parquet``."""
+    st = played[played.group.eq(GOALIE) & played.started][["game_id", "game_date", "team", "player_id"]]
+    st = st.assign(date=pd.to_datetime(st.game_date)).sort_values(["team", "date", "game_id"], kind="stable")
+    out = {}
+    for team, d in st.groupby("team", sort=False):
+        ids, gids = d.player_id.tolist(), d.game_id.tolist()
+        for i in range(1, len(ids)):
+            count = {}
+            for k, g in enumerate(ids[max(0, i - games):i]):
+                if g != ids[i - 1]:
+                    count[g] = (count.get(g, (0, 0))[0] + 1, k)
+            if count:
+                out[(gids[i], team)] = int(max(count, key=lambda g: count[g]))
+    return out
+
+
+def swap_delta(rows, new, vals: dict, gvals: dict, toi: dict, shots_pg: float) -> np.ndarray:
+    """The change a lineup swap makes to the team-game's ``_pv_*`` columns (``PV_COLUMNS``): each group's
+    level, the offense / defense / goalie summaries (the change vs the previous game's lineup) and each
+    group's change vs the team's recent lineups all move by the swap's change in level."""
+    cur, nxt = side_values(rows, vals, gvals, toi, shots_pg), side_values(new, vals, gvals, toi, shots_pg)
+    d = np.array([nxt[c] - cur[c] for c in GROUP_COLUMNS])
+    summary = [sum(d[GROUP_COLUMNS.index(c)] for c in cols) for _, cols in LINEUP.summaries]
+    return np.concatenate([d, summary, d])

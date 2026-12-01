@@ -1,4 +1,4 @@
-# NHL: player values (H2)
+# NHL: player values (H2) and the wager model on them (H6)
 
 Work package H2 (`docs/multisport/PLAN.md`) builds layer B of the NFL player model for the NHL.
 
@@ -242,10 +242,65 @@ There are three data facts to know about:
 
 ## Next steps
 
-1. **H6:** register `LINEUP` on the NHL `Sport` and run `prod` / `pbp32` / `pbp32_pvc` with 4 seeds. Then run the swap test: one forward, one defenseman and the starting goalie each go to best regular / worst regular / replacement / out.
-   - Use `pv.parquet` for the leak-free arms.
-   - `pv_actual.parquet` answers what knowing the confirmed starter is worth.
+1. **H6 (below):** the wager model on these values, with the swap test.
 2. **xG scale:** rescale the release's 2025+ xG to the earlier level (or refit an in-house xG). That would let windows spanning 2025 compare like with like and may help the pv total.
 3. **Better values:**
    - a box-score or junior/AHL prior for rookies, who sit at replacement until 100 minutes;
    - separate power-play and penalty-kill values (today strength is only a control).
+
+## The wager model on the player values (H6)
+
+Work package H6 (`docs/multisport/PLAN.md`): the NHL wager transformer (`runitback.wager`, the S4b port) with H2's
+player values on H3's projected lineups, walk-forward over 2022–2026. Does it beat the box-score production model on
+the moneyline and the total, and does changing a starter (a forward, a defenseman or the goalie) move its
+prediction the right way?
+
+**Short answer: pending the first run of `NHL wager experiment`** (`.github/workflows/nhl-wager-experiment.yml`). The
+tables below are filled from its `nhl-wager-results` artifact.
+
+### Setup
+
+- **Walk-forward, 2022–2026** (5 folds, about 1,400 games each). For each test season S the wager model sees only games
+  before S; the player values are refit weekly on the segments and shots before each game's Monday (H2).
+- **H5 is not merged**, so there are no foundation folds: the arms are `prod` and `prod_pvc` (the issue's fallback);
+  `pbp32` / `pbp32_pvc` wait for H5.
+- **Arms** (`experiments/nhl/wager.yaml`):
+  - `prod`: the S4b box-score production model, the baseline.
+  - `prod_pvc`: + each group's (F / D offense and defense, the starting goalie) change in projected-lineup value vs
+    the team's last 10 lineups, through sign-constrained additive terms on the margin and the total (the NFL's and
+    NBA's `pvc`). The levels enter through the history tokens. **Leak-free:** the starting goalie is the previous
+    game's (`pv.parquet`).
+  - `prod_pvc_actual`: the same with the game's actual starting goalie (`pv_actual.parquet`), known at puck drop.
+    That is H3's documented leak, so this arm is **not a promotion candidate**: it measures what knowing the
+    confirmed starter is worth, the upper bound of a live starting-goalie feed.
+  - `_e4`: 4 seeds averaged. Promotion compares `_e4` with `_e4`.
+- **Markets:** moneyline and total (the puck line is reported too, as the "spread").
+- **Ensembles in parallel jobs**, as the WNBA's (W2): each `_e4` cell trains its four members in four jobs
+  (`scripts/wager_arm.py --member i`) and a fifth assembles them and replays the season (`--members`), the same
+  CSV as the one-job cell (`tests/wager/test_split.py`).
+- **Swap test** (`scripts/nhl_lineup_swap.py`): `prod_pvc_e4` for 2026 (assembled from its 2026 members), every 2026
+  game re-predicted with one change to the home team's projected lineup: the top-ranked forward, the top
+  defenseman or the starting goalie replaced by the group's best / worst regular (skaters: offense + defense xG per
+  60 in the fit before the season, at least 1,500 minutes on ice in the window; goalies: GSAx per shot, at least
+  3,000 shots), by a replacement-level skater (a league-average goalie), or ruled out (a skater: everyone below him
+  in his group moves up a slot; the goalie: the team's backup, the other goalie with the most starts in its last
+  10 games). The change goes into the game's `_pv_*` row through the week's values, the same weekly fits
+  `pv.parquet` was built from. A position passes when the margin and the win probability move with the value in
+  every game where it moved by more than 0.01 goals.
+
+### Wager performance
+
+Paired Brier difference (negative is better) ± 95% CI half-width. Pending.
+
+### Swap test
+
+Pending.
+
+### Reproducing
+
+Run `NHL wager experiment` from the Actions tab, or push a change to `experiments/nhl/wager.yaml` or the workflow on
+a `claude/**` branch. Its `games` job downloads the games, box scores and lines (`runitback-wager nhl download`:
+about 9,000 ESPN odds requests in one job; if ESPN starts refusing a runner, fetch the lines a season per job as
+Train predictions does for college basketball), and its `values` job runs `runitback nhl download`, `events`,
+`lineups` and `player-values` (about 1.5 hours). One cell locally: `python scripts/wager_arm.py prod_pvc_e4 2025
+--sport nhl --experiment experiments/nhl/wager.yaml` (with `data/nhl/games.csv` and `player_values/nhl/` in place).
