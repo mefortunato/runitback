@@ -255,8 +255,22 @@ player values on H3's projected lineups, walk-forward over 2022–2026. Does it 
 the moneyline and the total, and does changing a starter (a forward, a defenseman or the goalie) move its
 prediction the right way?
 
-**Short answer: pending the first run of `NHL wager experiment`** (`.github/workflows/nhl-wager-experiment.yml`). The
-tables below are filled from its `nhl-wager-results` artifact.
+**Short answer: yes, by a small margin on both markets, and the swap test passes at every position.** Over 2022–2026
+(6,990 games with a moneyline, 6,843 with a total), `prod_pvc_e4` beats `prod_e4` by **−0.0005 ± 0.0004** Brier on the
+moneyline and **−0.0005 ± 0.0003** on the total, both CIs below 0. It is better in four of five seasons, and no market
+gets worse. Every one of the 12 swaps (F, D and G × best / worst / replacement / out) moves the 2026 margin and win
+probability the same way as the value in 100% of games. Knowing the confirmed starting goalie (`prod_pvc_actual_e4`,
+H3's leak) is worth nothing more on these numbers (−0.0004 / −0.0006), so the leak-free arm loses nothing to it. Run
+[46558698357](https://github.com/mefortunato/runitback/actions/runs/46558698357).
+
+**A pre-existing bug in the NHL lines (S4b, not H6):** `games.csv`'s `moneyline` / `opp_moneyline` belong to the other
+team. The home side's moneyline favorite wins 38–45% of games in every season from 2020 to 2027, and the moneyline
+disagrees with the puck line's favorite in 98% of games, while the puck line and the total are right. So the
+"vs market" numbers below (market moneyline Brier 0.298) are meaningless. The model takes the moneylines as input
+tokens, and every arm sees the same flipped feature, so the paired deltas between arms stand. The probable cause is
+`runitback.wager.espn.join_lines`: it flips a game's lines when ESPN's `home_team_id` differs from the games table's
+`home_id`, which for the NHL is the NHL's team id, not ESPN's. Fixing it changes the production NHL model's inputs,
+so it is left to its own change.
 
 ### Setup
 
@@ -274,7 +288,8 @@ tables below are filled from its `nhl-wager-results` artifact.
     That is H3's documented leak, so this arm is **not a promotion candidate**: it measures what knowing the
     confirmed starter is worth, the upper bound of a live starting-goalie feed.
   - `_e4`: 4 seeds averaged. Promotion compares `_e4` with `_e4`.
-- **Markets:** moneyline and total (the puck line is reported too, as the "spread").
+- **Markets:** moneyline and total. The NHL model has no puck-line (spread) head, so there is no spread row; the
+  report scripts now skip a market the sport does not predict.
 - **Ensembles in parallel jobs**, as the WNBA's (W2): each `_e4` cell trains its four members in four jobs
   (`scripts/wager_arm.py --member i`) and a fifth assembles them and replays the season (`--members`), the same
   CSV as the one-job cell (`tests/wager/test_split.py`).
@@ -302,11 +317,74 @@ tables below are filled from its `nhl-wager-results` artifact.
 
 ### Wager performance
 
-Paired Brier difference (negative is better) ± 95% CI half-width. Pending.
+Paired Brier difference vs the baseline (negative is better) ± 95% CI half-width; a config passes when the CI's upper
+end is at most 0.
+
+**4 seeds vs `prod_e4` (the promotion comparison):**
+
+| config | moneyline Brier | Δ moneyline | total Brier | Δ total | margin RMSE |
+|---|---|---|---|---|---|
+| `prod_e4` | 0.2376 | | 0.2524 | | 2.55 |
+| `prod_pvc_e4` | 0.2372 | **−0.0005 ± 0.0004** | 0.2519 | **−0.0005 ± 0.0003** | 2.55 |
+| `prod_pvc_actual_e4` (leak) | 0.2372 | −0.0004 ± 0.0004 | 0.2518 | −0.0006 ± 0.0003 | 2.55 |
+
+**1 seed vs `prod`:**
+
+| config | moneyline Brier | Δ moneyline | total Brier | Δ total |
+|---|---|---|---|---|
+| `prod` | 0.2378 | | 0.2528 | |
+| `prod_pvc` | 0.2373 | −0.0005 ± 0.0006 | 0.2529 | +0.0002 ± 0.0006 |
+
+A single seed's total does not move (+0.0002 ± 0.0006); four seeds are needed to see the −0.0005.
+
+**Moneyline Δ Brier by season (4 seeds):**
+
+| season | `prod_pvc_e4` | `prod_pvc_actual_e4` | `prod_pvc` (1 seed) |
+|---|---|---|---|
+| 2022 | −0.0014 | −0.0010 | −0.0029 |
+| 2023 | −0.0011 | −0.0011 | +0.0005 |
+| 2024 | −0.0002 | −0.0002 | −0.0005 |
+| 2025 | −0.0004 | −0.0004 | −0.0003 |
+| 2026 | +0.0007 | +0.0005 | +0.0007 |
+
+**Where the lineup moved** (`scripts/lineup_report.py`, vs `prod_e4`; `rotation_moved` = games in the top quarter of
+the sum of |change| in projected-lineup value, `steady` = the bottom half):
+
+| market | config | all | rotation_moved | steady |
+|---|---|---|---|---|
+| moneyline | `prod_pvc_e4` | −0.0005 ± 0.0004 (6,990) | −0.0005 ± 0.0011 (2,027) | −0.0001 ± 0.0004 (3,224) |
+| moneyline | `prod_pvc_actual_e4` | −0.0004 ± 0.0004 | −0.0009 ± 0.0010 | +0.0000 ± 0.0004 |
+| total | `prod_pvc_e4` | −0.0005 ± 0.0003 (6,843) | −0.0008 ± 0.0006 (1,988) | −0.0003 ± 0.0004 (3,151) |
+| total | `prod_pvc_actual_e4` | −0.0006 ± 0.0003 | −0.0008 ± 0.0006 | −0.0004 ± 0.0004 |
+
+The gain sits in the games where the lineup changed, as it should. The actual starting goalie helps the moneyline
+there (−0.0009 vs −0.0005), but within the noise.
 
 ### Swap test
 
-Pending.
+`prod_pvc_e4` for 2026 (assembled from its four 2026 members), 1,394 games, one change to the home team's projected
+lineup. Δ is the mean change (home value in goals, home margin in goals, home win probability, total goals) ± 95% CI.
+
+| group | change | regular | games | Δ value | Δ home margin | Δ home win | Δ total | right way |
+|---|---|---|---|---|---|---|---|---|
+| F | best | Connor McDavid | 1350 | +0.279 | +0.165 ± 0.003 | +0.0252 ± 0.0004 | +0.020 ± 0.000 | 100% |
+| F | worst | Travis Boyd | 1394 | −0.304 | −0.180 ± 0.003 | −0.0276 ± 0.0005 | −0.010 ± 0.001 | 100% |
+| F | replacement | | 1394 | −0.242 | −0.144 ± 0.003 | −0.0220 ± 0.0005 | −0.013 ± 0.001 | 100% |
+| F | out | | 1394 | −0.142 | −0.084 ± 0.003 | −0.0129 ± 0.0005 | −0.010 ± 0.001 | 100% |
+| D | best | Adam Fox | 1365 | +0.291 | +0.173 ± 0.003 | +0.0263 ± 0.0004 | +0.009 ± 0.001 | 100% |
+| D | worst | Ryan Lindgren | 1359 | −0.265 | −0.157 ± 0.003 | −0.0241 ± 0.0004 | −0.021 ± 0.001 | 100% |
+| D | replacement | | 1394 | −0.187 | −0.111 ± 0.003 | −0.0170 ± 0.0005 | +0.007 ± 0.001 | 100% |
+| D | out | | 1394 | −0.126 | −0.075 ± 0.003 | −0.0115 ± 0.0004 | +0.002 ± 0.001 | 100% |
+| G | best | Igor Shesterkin | 1366 | +0.170 | +0.101 ± 0.002 | +0.0154 ± 0.0003 | −0.018 ± 0.000 | 100% |
+| G | worst | Philipp Grubauer | 1381 | −0.126 | −0.075 ± 0.002 | −0.0114 ± 0.0003 | +0.013 ± 0.000 | 100% |
+| G | replacement | | 1394 | −0.024 | −0.014 ± 0.002 | −0.0022 ± 0.0003 | +0.003 ± 0.000 | 100% |
+| G | out (backup) | | 1364 | −0.027 | −0.016 ± 0.003 | −0.0024 ± 0.0005 | +0.003 ± 0.001 | 100% |
+
+**Every position, the goalie included, moves the prediction the right way.** The model passes about 0.59 goals of
+margin per goal of value (≈ 0.09 of win probability per goal) at every position. A better goalie lowers the total and
+a worse one raises it; a better skater raises it (offense) or barely moves it (a defenseman's value is mostly
+defense). Going from Shesterkin to Grubauer in goal is about 0.30 goals of value: 0.18 goals of margin and 2.7 points
+of win probability.
 
 ### Reproducing
 
@@ -314,5 +392,5 @@ Run `NHL wager experiment` from the Actions tab, or push a change to `experiment
 a `claude/**` branch. Its `games` job downloads the games, box scores and lines (`runitback-wager nhl download`:
 about 9,000 ESPN odds requests in one job; if ESPN starts refusing a runner, fetch the lines a season per job as
 Train predictions does for college basketball), and its `values` job runs `runitback nhl download`, `events`,
-`lineups` and `player-values` (about 3 hours: one weekly fit at a time, since each needs about 7 GB). One cell locally: `python scripts/wager_arm.py prod_pvc_e4 2025
+`lineups` and `player-values` (1h42 in run 46558698357: one weekly fit at a time, since each needs about 7 GB). One cell locally: `python scripts/wager_arm.py prod_pvc_e4 2025
 --sport nhl --experiment experiments/nhl/wager.yaml` (with `data/nhl/games.csv` and `player_values/nhl/` in place).
