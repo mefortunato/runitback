@@ -6,6 +6,7 @@
 # events, projected lineups, weekly values), trains each 4-seed ensemble's members in jobs of their own
 # and uploads the nhl-wager-results artifact; see experiments/nhl/README.md.
 #   python scripts/wager_arm.py prod_pvc_e4 2025 --sport nhl --experiment experiments/nhl/wager.yaml
+#   python scripts/nhl_lineup_swap.py --season 2026 --config prod_pvc_e4   # the swap test
 #   prod             the S4b box-score production model (the baseline)
 #   prod_pvc         + each group's (F / D offense and defense, the starting goalie) change in
 #                    projected-lineup value vs the team's last 10 lineups, through sign-constrained
