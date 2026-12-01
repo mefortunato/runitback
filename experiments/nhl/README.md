@@ -288,6 +288,18 @@ tables below are filled from its `nhl-wager-results` artifact.
   `pv.parquet` was built from. A position passes when the margin and the win probability move with the value in
   every game where it moved by more than 0.01 goals.
 
+- **Input fixes found while rebuilding H1–H2 from source** (the sources changed since H2 ran):
+  - **The NHL stats API now returns at most 100 rows a request** (it ignores `limit=-1`), so the player table had
+    about 320 players a season instead of ~1,350, and every other player on ice fell back to forward (defensemen
+    included). `download_players` pages through with `start` up to the response's `total`; 18 players on ice are
+    left without a position (2011–2027), against ~1,900 before.
+  - **The play-by-play release has one game (2013020971) with the score on 4 of its 316 rows**, which crashed
+    `normalize`. The game is left out (every other game is unchanged).
+  - `runitback nhl player-values` exited with an error after writing its files (it reported an attribute the NHL's
+    values don't have).
+  - **Memory:** a weekly fit peaks at about 7.3 GB on the 12.8M segment rows, so the workflow fits one week at a
+    time (two ran a 16 GB machine out of memory).
+
 ### Wager performance
 
 Paired Brier difference (negative is better) ± 95% CI half-width. Pending.

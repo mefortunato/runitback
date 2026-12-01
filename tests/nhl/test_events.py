@@ -331,3 +331,21 @@ def test_a_game_without_the_score_on_every_row_is_left_out():
     out = E.normalize(raw, 2014)
     assert set(out.game_id) == {GID}
     assert out.equals(E.normalize(game_rows(GID), 2014))
+
+
+def test_download_players_pages_through_the_capped_api(tmp_path):
+    from urllib.parse import parse_qs, urlparse
+
+    from runitback.nhl.data import download as D
+
+    skaters = [{"playerId": 8470000 + i, "skaterFullName": f"S{i}", "positionCode": "C" if i % 2 else "D",
+                "shootsCatches": "L", "gamesPlayed": 10} for i in range(5)]
+
+    def fetch(url):   # an API that serves 2 rows a request, whatever the limit
+        q = parse_qs(urlparse(url).query)
+        start = int(q["start"][0])
+        rows = skaters if "skater" in url and "gameTypeId=2" in q["cayenneExp"][0] else []
+        return {"data": rows[start:start + 2], "total": len(rows)}
+
+    p = pd.read_parquet(D.download_players(2026, tmp_path, fetch=fetch))
+    assert sorted(p.player_id) == [s["playerId"] for s in skaters]
