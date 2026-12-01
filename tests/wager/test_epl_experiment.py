@@ -470,6 +470,6 @@ def test_totals_report_scores_p_over_against_the_markets(tmp_path):
     }
     text = report_script.totals_report(arms)
     assert "tf_tot_e4" in text and "| elo |" not in text  # Elo predicts no total
-    row = [r for r in text.splitlines() if r.startswith("| tf_tot_e4")][0].split("|")
+    row = next(r for r in text.splitlines() if r.startswith("| tf_tot_e4")).split("|")
     assert int(row[2]) == n and float(row[5].split("±")[0]) < 0  # better than the market
     assert report_script.totals_report({"elo": frame}) == ""
