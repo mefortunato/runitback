@@ -80,7 +80,8 @@ jobs:
           runitback nhl download --start 2011 --end 2027
           runitback nhl events --start 2011 --end 2027
           runitback nhl lineups
-          runitback nhl player-values --start 2011 --end 2027 --jobs $(nproc) --out player_values/nhl
+          # 2 jobs: each weekly-fit process holds the 12.8M segment rows, and 4 run a 16 GB runner out of memory
+          runitback nhl player-values --start 2011 --end 2027 --jobs 2 --out player_values/nhl
           python - <<'PY'
           import pandas as pd
           for f in ("pv", "pv_actual"):
