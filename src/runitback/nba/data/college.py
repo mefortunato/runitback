@@ -40,6 +40,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ...core.remote import read_remote
 from ..engine.rules import AWAY, HOME, GameState, Outcome, apply_outcome, timeouts_at_period_start
 from ..league import CBB, WCBB, League
 from ..vocab import FREE_THROW, LIVE, TIP
@@ -87,7 +88,7 @@ def download_season(league: League, season: int, raw_dir: Path, force: bool = Fa
         path = raw_dir / f"{name}_{season}.parquet"
         if force or not path.exists():
             try:
-                df = pd.read_parquet(url)
+                df = read_remote(pd.read_parquet, url)
             except Exception as e:  # noqa: BLE001 - a season that hasn't started has no file
                 log.warning("could not download the %s %s of %d (%s)", league.name, name, season, e)
                 return None
