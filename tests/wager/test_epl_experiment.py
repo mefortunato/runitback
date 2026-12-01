@@ -442,3 +442,34 @@ def test_the_lineup_report_scores_the_moved_games_apart(tmp_path):
         text.count("| Arm | Δ RPS vs reference | Verdict |") == 3
     )  # the whole, the moved, the rest
     assert "`tf_pvc_actual_e4`" in text and "better: the whole CI is below 0" in text
+
+
+# ------------------------------------------------------------------------------ totals
+def test_tf_tot_is_tf_with_a_total_head_over_zero_to_twelve_goals():
+    configs = CONFIGS["configs"]
+    assert configs["tf_tot"]["model"] == {
+        **configs["tf"]["model"],
+        "total_weight": 1.0,
+        "total_range": [0, 12],
+    }
+    model = transformer_model("tf_tot")
+    assert model.extra_targets == ("total",) and len(model.total_dist.values) == 13
+    assert not transformer_model("tf").extra_targets
+
+
+def test_totals_report_scores_p_over_against_the_markets(tmp_path):
+    rng = np.random.default_rng(1)
+    n = 400
+    total = rng.poisson(2.7, n).astype(float)
+    market = np.clip(0.55 + rng.normal(0, 0.05, n), 0.05, 0.95)
+    good = np.clip((total > 2.5) * 0.15 + market * 0.85, 0.05, 0.95)  # knows the outcome a little: beats the market
+    frame = synthetic_results(2, [2022], games=n).assign(total=total, total_line=2.5, market_over_prob=market)
+    arms = {
+        "elo": frame,
+        "tf_tot_e4": frame.assign(pred_total=2.7 + rng.normal(0, 0.1, n), over_prob=good),
+    }
+    text = report_script.totals_report(arms)
+    assert "tf_tot_e4" in text and "| elo |" not in text  # Elo predicts no total
+    row = [r for r in text.splitlines() if r.startswith("| tf_tot_e4")][0].split("|")
+    assert int(row[2]) == n and float(row[5].split("±")[0]) < 0  # better than the market
+    assert report_script.totals_report({"elo": frame}) == ""

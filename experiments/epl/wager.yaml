@@ -71,6 +71,8 @@ configs:
   tf_mkt_eff_opp: {model: {<<: *tf, market_tokens: true, efficiency: true}, fit: {opponent_strength: true}}
   tf_all: {model: {<<: *tf, market_tokens: true, efficiency: true, eff2: true}, fit: {opponent_strength: true}}
   tf_rps: {model: {<<: *tf, rps_weight: 0.5}}
+  # the goals total as a second target (loss weight 1), a distribution over 0-12 goals: serves pred_total and P(over)
+  tf_tot: {model: {<<: *tf, total_weight: 1.0, total_range: [0, 12]}}
   # the player-data arms: value = FPL price at the previous appearance over the position's cheapest, a lineup's
   # group level the sum of value x share of the match; additive_init is the terms' starting weight in goals per
   # price point (about 0.1 goals for a 5-point swing, a star missing)

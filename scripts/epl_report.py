@@ -199,6 +199,7 @@ def final_report(results: dict[str, pd.DataFrame], reference: str, games: pd.Dat
         + format_seasons(season_table(results, SPORT, reference))
         + "\n"
     )
+    text += totals_report(results)
     if games is not None:
         ids = early_promoted(games, 5)
         subset = {n: f[f["game_id"].isin(ids)] for n, f in results.items()}
@@ -209,6 +210,40 @@ def final_report(results: dict[str, pd.DataFrame], reference: str, games: pd.Dat
             + "\n"
         )
     return text
+
+
+def totals_report(results: dict[str, pd.DataFrame]) -> str:
+    """The arms that predict the total, against the market's 2.5-goal line (over/under odds, closing price of the
+    preferred bookmaker), on the games they and the market priced: the Brier score of P(over) with its paired difference
+    to the market's no-vig P(over) (negative: the arm is better), the RMSE of the predicted total against the line's,
+    and the correlation of (predicted total - line) with (goals - line)."""
+    schema = get_sport(SPORT).schema
+    rows = []
+    for name, f in sorted(results.items()):
+        if "pred_total" not in f or not f["pred_total"].notna().any():
+            continue
+        lined = f.dropna(subset=["pred_total", "over_prob", "market_over_prob", schema.market_total, schema.total])
+        if lined.empty:
+            continue
+        y, line = lined[schema.total].to_numpy(float), lined[schema.market_total].to_numpy(float)
+        over = (y > line).astype(float)
+        keep = y != line
+        mine, mkt = lined["over_prob"].to_numpy(float)[keep], lined["market_over_prob"].to_numpy(float)[keep]
+        diff, half = paired_difference((mine - over[keep]) ** 2 - (mkt - over[keep]) ** 2)
+        pred = lined["pred_total"].to_numpy(float)
+        rows.append(
+            f"| {name} | {len(lined)} | {np.mean((mine - over[keep]) ** 2):.4f} | {np.mean((mkt - over[keep]) ** 2):.4f} "
+            f"| {diff:+.4f} ± {half:.4f} | {np.sqrt(np.mean((y - pred) ** 2)):.3f} | {np.sqrt(np.mean((y - line) ** 2)):.3f} "
+            f"| {np.corrcoef(pred - line, y - line)[0, 1]:+.3f} | {pred.mean():.2f} / {y.mean():.2f} |"
+        )
+    if not rows:
+        return ""
+    head = (
+        "\n### Totals against the market's 2.5-goal line\n\n"
+        "| config | n | Brier P(over) | market Brier | Δ Brier vs market | RMSE total | line RMSE | edge corr | mean pred / actual |\n"
+        "|---|---|---|---|---|---|---|---|---|\n"
+    )
+    return head + "\n".join(rows) + "\n"
 
 
 def moved_games(results: dict[str, pd.DataFrame], reference: str, pv: pd.DataFrame, share: float = 0.25) -> set:
