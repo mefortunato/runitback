@@ -37,6 +37,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ...core.remote import read_remote
 from ..engine.rules import AWAY, HOME
 from ..league import WNBA, WNBA_TEAM_IDS, League
 from . import college
@@ -74,7 +75,7 @@ def download_season(season: int, raw_dir: Path, force: bool = False) -> Path | N
     path = raw_dir / f"pbp_{season}.parquet"
     if force or not path.exists():
         try:
-            df = pd.read_parquet(PBP_URL.format(season=season))
+            df = read_remote(pd.read_parquet, PBP_URL.format(season=season))
         except Exception as e:  # noqa: BLE001 - a season that hasn't started has no file
             log.warning("could not download the WNBA play-by-play of %d (%s)", season, e)
             return None

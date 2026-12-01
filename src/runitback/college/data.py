@@ -29,6 +29,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ..core.remote import read_remote
+
 log = logging.getLogger(__name__)
 
 RELEASES = "https://github.com/sportsdataverse/sportsdataverse-data/releases/download"
@@ -84,7 +86,7 @@ def download_box(g: Gender, season: int, raw_dir: Path, force: bool = False) -> 
     if path.exists() and not force:
         return path
     try:
-        df = pd.read_parquet(box_url(g, season))
+        df = read_remote(pd.read_parquet, box_url(g, season))
     except Exception as e:  # noqa: BLE001 - not published (a season that hasn't started)
         log.warning("could not download the %s %d player box scores (%s)", g.name, season, e)
         return None
