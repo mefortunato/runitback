@@ -274,3 +274,46 @@ the plan expected to help (market tokens, efficiency, Elo strength, longer or sh
 by less than the noise, and the RPS auxiliary loss hurts. The remaining gap to the market (about 0.009) is information the
 games table does not have: the lineups, injuries and squads that the player data can supply. E5 (promote and serve) therefore
 waits for the player-data arm, as already decided; there is nothing in these results to promote.
+
+## Player-data lineup arm (2026-12)
+
+Run: `epl-wager-experiment.yml`, stage `lineup` (all 24 jobs passed). Arms were fixed in advance because the FPL data
+starts in 2019-20 and there is no validation window: `tf_pvc` (the team's previous-game lineup, leak-free) and
+`tf_pvc_actual` (the actual lineup, known at team-sheet time), each as a 4-seed ensemble, against `tf_e4` and Elo. A
+player's value is his FPL price at his previous appearance over the position's cheapest price; group levels are
+value x share of the match played; only the changes against the team's last 10 lineups enter the model (sign-constrained
+additive terms).
+
+### Final: 4-seed ensembles on 2022-2026 (1,900 games every arm predicted), paired RPS against `tf_e4`
+
+| config | RPS | Δ RPS vs `tf_e4` | vs market (book close) |
+|---|---|---|---|
+| vegas / book | 0.19356 / 0.19364 | | |
+| elo | 0.20225 | -0.00058 ± 0.00305 | +0.00868 ± 0.00248 |
+| tf_e4 | 0.20282 | 0 | +0.00926 ± 0.00279 |
+| tf_pvc_e4 | 0.20305 | +0.00022 ± 0.00078 | +0.00949 ± 0.00273 |
+| tf_pvc_actual_e4 | 0.20337 | +0.00055 ± 0.00082 | +0.00981 ± 0.00267 |
+
+**Neither lineup arm improves on `tf_e4`, and neither closes the gap to the market.** Both point estimates are slightly
+worse, with CIs that include 0. Positive Δ is worse; the actual lineup, which carries more information, is the worse
+of the two. By season, both arms are better than `tf_e4` only in 2026 (-0.0010 and -0.0014) and worse in 2022 and 2024.
+
+- **Where the lineup moved most** (top quarter, 475 games): `tf_pvc` -0.00059 ± 0.00170, `tf_pvc_actual` +0.00050 ± 0.00188.
+  This is the subset where the information should show, and it does not: no arm gains, and Elo is as good as any.
+- **Promoted clubs' first 5 games** (72): all arms about 0.185 RPS against Elo 0.164 and the market 0.155; the lineup does
+  not help the cold start.
+
+### Swap test (2026): passes
+
+All 12 position/change rows move margin and win probability the right way in 100% of games where the value moved. Effects are
+small: the best MID or FWD in place of the starter raises the home win probability by about +0.03, the best GKP by +0.003.
+Swapping in the worst or a replacement-level player lowers it, with the draw probability rising slightly. This test only
+checks direction: the arm does respond to the lineup, but the response is too small to improve the scores.
+
+### Conclusion
+
+The player-data lineup arm is built, leak-free and behaves sensibly, and it finds nothing: no gain over `tf_e4`
+or Elo, even on the games where the lineup changed most. The remaining ~0.009 RPS gap to the market is not closed by FPL
+price-based lineup values. Possible reasons, not tested here: the price is a coarse proxy for a player's quality, the
+sign-constrained terms are too restrictive, and 1,900 games leave the CIs at about +-0.0008. E5 (promote and serve) has
+nothing to promote over Elo; whether to serve Elo or keep the EPL sport off the app is the user's decision.
