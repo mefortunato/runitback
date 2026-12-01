@@ -625,8 +625,7 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
         act = pv.game_table(seg, shots, games, players, first_season, lineups=pv.from_projected(proj, "actual"),
                             fitted=gv)
         pv.to_wager_teams(act.pv).to_parquet(out / "pv_actual.parquet", index=False)
-    n_up = 0 if gv.lineups is None else gv.lineups.game_id.nunique()
-    typer.echo(f"{len(gv.pv)} team-games ({n_up} upcoming games), {len(gv.fits)} weekly fits -> {out}")
+    typer.echo(f"{len(gv.pv)} team-games, {len(gv.fits)} weekly fits -> {out}")
 
 
 def _write_result(res, out: Path | None, scores: bool) -> None:

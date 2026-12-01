@@ -302,5 +302,5 @@ Run `NHL wager experiment` from the Actions tab, or push a change to `experiment
 a `claude/**` branch. Its `games` job downloads the games, box scores and lines (`runitback-wager nhl download`:
 about 9,000 ESPN odds requests in one job; if ESPN starts refusing a runner, fetch the lines a season per job as
 Train predictions does for college basketball), and its `values` job runs `runitback nhl download`, `events`,
-`lineups` and `player-values` (about 1.5 hours). One cell locally: `python scripts/wager_arm.py prod_pvc_e4 2025
+`lineups` and `player-values` (about 3 hours: one weekly fit at a time, since each needs about 7 GB). One cell locally: `python scripts/wager_arm.py prod_pvc_e4 2025
 --sport nhl --experiment experiments/nhl/wager.yaml` (with `data/nhl/games.csv` and `player_values/nhl/` in place).
