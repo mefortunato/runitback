@@ -319,3 +319,15 @@ def test_real_season_normalizes_with_personnel():
     c = coverage(ev)
     assert (c["coverage"] >= 0.99).mean() > 0.98
     assert ev.loc[ev["event_type"] == "CHANGE", "event_team"].notna().mean() > 0.99
+
+
+def test_a_game_without_the_score_on_every_row_is_left_out():
+    import numpy as np
+
+    from runitback.nhl.data import events as E
+
+    raw = pd.concat([game_rows(GID), game_rows(GID + 1)], ignore_index=True)
+    raw.loc[(raw.game_id == GID + 1) & (raw.index % 2 == 0), "home_score"] = np.nan
+    out = E.normalize(raw, 2014)
+    assert set(out.game_id) == {GID}
+    assert out.equals(E.normalize(game_rows(GID), 2014))
