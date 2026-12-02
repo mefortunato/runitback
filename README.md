@@ -20,8 +20,8 @@ Run It Back has two parts:
 | College football | ✅ (team level) | ✅ | [docs/sports/cfb.md](docs/sports/cfb.md) |
 | MLB | data only | model only | [docs/sports/mlb.md](docs/sports/mlb.md) |
 | NHL | rules engine and data | model only | [docs/sports/nhl.md](docs/sports/nhl.md) |
-| College basketball (men's and women's) | engine and foundation models | model only | [docs/sports/college-basketball.md](docs/sports/college-basketball.md) |
-| WNBA | engine and foundation models | model only | [docs/sports/wnba.md](docs/sports/wnba.md) |
+| College basketball (men's and women's) | engine and foundation models | ✅ | [docs/sports/college-basketball.md](docs/sports/college-basketball.md) |
+| WNBA | engine and foundation models | ✅ | [docs/sports/wnba.md](docs/sports/wnba.md) |
 
 ## Quick start
 
