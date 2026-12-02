@@ -3,7 +3,7 @@
 Sports game simulators (`runitback.nfl`, `runitback.nba`; shared pieces in `runitback.core`) and
 game-level wager models for spread / moneyline / total (`runitback.wager`, ported from
 `mefortunato/sportsml`). The server (`runitback.server`) serves every sport's API and the web app
-(`web/`, Vite + React + TypeScript). See `README.md` for the full pipeline.
+(`web/`, Vite + React + TypeScript). See `README.md` and `docs/` for the full pipeline.
 
 ## Setup and checks
 
