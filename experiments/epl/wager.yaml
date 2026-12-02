@@ -57,6 +57,9 @@ configs:
       max_seasons_ago: 2
       distribution: true
       margin_range: [-10, 10]
+      # pinned: the sport's own (production) settings are tf_tot_e4, which the earlier arms must not inherit
+      total_weight: 0.0
+      ensemble: 1
   # the same seed noise, three more seeds of `tf`: its 1-seed spread (the noise floor of every 1-seed delta)
   tf_s1: {model: *tf, fit: {seed: 1}}
   tf_s2: {model: *tf, fit: {seed: 2}}

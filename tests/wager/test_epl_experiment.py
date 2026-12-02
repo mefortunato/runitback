@@ -473,3 +473,23 @@ def test_totals_report_scores_p_over_against_the_markets(tmp_path):
     row = next(r for r in text.splitlines() if r.startswith("| tf_tot_e4")).split("|")
     assert int(row[2]) == n and float(row[5].split("±")[0]) < 0  # better than the market
     assert report_script.totals_report({"elo": frame}) == ""
+
+
+def test_the_production_model_is_tf_tot_e4():
+    """The EPL sport's own transformer settings, with nothing passed, are the `tf_tot` arm's, four seeds."""
+    from runitback.wager.epl import PRODUCTION
+
+    assert PRODUCTION["ensemble"] == 4 and PRODUCTION["min_history"] == 0
+    served = default_model("epl", None, None, None)
+    arm = transformer_model("tf_tot")
+    assert type(served) is type(arm)
+    assert served.encoder.history == arm.encoder.history == 38
+    assert served.encoder.token_dim == arm.encoder.token_dim
+    assert served.extra_targets == arm.extra_targets == ("total",)
+    assert len(served.margin_dist.values) == 21 and len(served.total_dist.values) == 13
+    assert served.rps_weight == arm.rps_weight == 0
+
+
+def test_the_experiment_baseline_does_not_inherit_the_production_total_head_or_ensemble():
+    assert not transformer_model("tf").extra_targets
+    assert CONFIGS["configs"]["tf"]["model"]["ensemble"] == 1

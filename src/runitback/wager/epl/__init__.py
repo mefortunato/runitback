@@ -15,6 +15,32 @@ from .lineup import LINEUP
 # is predicted from an empty history (``cold_start``), the transformer is trained on such games
 # (``min_history`` 0) and a team's history stops two seasons back (``drop_older_than``), as the
 # state it is served from does. No other GNN or transformer settings yet.
+# The production model: experiments/epl `tf_tot`, a 4-seed ensemble (`tf_tot_e4`). The three-way
+# transformer (ordered-probit score distribution over -10..10 goals) with the goals total as a second
+# target (a distribution over 0-12 goals: pred_total and P(over 2.5)). On 2022-2026 against `tf_e4`
+# (no total head): RPS +0.00045 +- 0.00060, the CI includes 0; its P(over) is worse than the market's
+# (Brier +0.0057 +- 0.0031) and the win/draw/loss is 0.009 RPS behind the market's, as every arm's is
+# (experiments/epl/README.md). Chosen to serve the model's own win/draw/loss and total: Elo's RPS was
+# not distinguishable from the transformer's (Δ -0.0006 +- 0.0031) and neither passes the market's.
+# The experiment arms pin their own settings over these (experiments/epl/wager.yaml `tf`).
+PRODUCTION = {
+    "min_history": 0,
+    "drop_older_than": 2,
+    "history": 38,
+    "d_model": 32,
+    "nhead": 4,
+    "num_layers": 2,
+    "dropout": 0.2,
+    "season_embedding": True,
+    "season_decay": True,
+    "max_seasons_ago": 2,
+    "distribution": True,
+    "margin_range": [-10, 10],
+    "total_weight": 1.0,
+    "total_range": [0, 12],
+    "ensemble": 4,
+}
+
 SPORT = Sport(
     name="epl",
     schema=SCHEMA,
@@ -22,7 +48,7 @@ SPORT = Sport(
     efficiency=epl_efficiency,
     cold_start=True,
     lineup=LINEUP,
-    transformer={"min_history": 0, "drop_older_than": 2},
+    transformer=PRODUCTION,
     elo={
         "k": 15.0,
         "home": 80.0,
