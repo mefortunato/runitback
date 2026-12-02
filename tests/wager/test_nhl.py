@@ -140,3 +140,48 @@ def test_seasons_and_months():
     assert nhl.season_id(2025) == "20242025"
     assert nhl.months(2025)[0] == "202409" and nhl.months(2025)[-1] == "202507"
     assert not nhl.season_complete(2025, TODAY) and nhl.season_complete(2024, TODAY)
+
+
+def espn_event(espn_id, start, home, away):
+    """A scoreboard event: ``home`` / ``away`` are (abbreviation, ESPN id)."""
+    return {"id": espn_id, "date": start,
+            "competitions": [{"competitors": [
+                {"homeAway": side, "team": {"abbreviation": abbr, "id": str(tid)}}
+                for side, (abbr, tid) in (("home", home), ("away", away))]}]}  # fmt: skip
+
+
+def test_lines_keep_their_side_when_espn_agrees_on_the_home_team():
+    """The games table keys teams by the NHL's ids (Toronto 10, Boston 6),
+    the odds by ESPN's (Toronto 21, Boston 1): ids from two systems are never
+    compared. Odds naming ESPN's Toronto home are Toronto's lines; odds
+    naming Boston home (ESPN really swapped the sides) are flipped."""
+    games = nhl.schedule_frame(SCHEDULE, nhl.team_codes(TEAMS))
+    events = espn.events_frame(
+        [espn_event("401", "2024-10-09T23:30Z", ("TOR", 21), ("BOS", 1))]
+    )
+    assert events.loc[0, ["home_id", "away_id"]].tolist() == [21, 1]
+    matched = espn.match_events(games, events, nhl.espn_keys(events))
+    to_espn = {g: e for g, e in zip(games.game_id, matched) if pd.notna(e)}
+    assert to_espn == {"2024020002": "401"}
+
+    # Toronto home, -150 favorite, -1.5 at +160 (ESPN's spread is -1.5)
+    odds = {**LINES["2024020002"], "home_team_id": 21}
+    lines = espn.event_lines(to_espn, {"401": odds}, events)
+    assert lines["2024020002"]["espn_home_id"] == 21
+    built = nhl.build_games(SCHEDULE, REPORTS, TEAMS, lines, today=TODAY)
+    leafs, bruins = row(built, 2024020002, "TOR"), row(built, 2024020002, "BOS")
+    assert (leafs.moneyline, leafs.puck_line, leafs.puck_line_odds) == (-150, 1.5, 160)
+    assert (bruins.moneyline, bruins.puck_line) == (130, -1.5)
+
+    # the same odds where ESPN's live event calls Boston home: flipped
+    swapped = espn.event_lines(to_espn, {"401": {**odds, "home_team_id": 1}}, events)
+    built = nhl.build_games(SCHEDULE, REPORTS, TEAMS, swapped, today=TODAY)
+    leafs, bruins = row(built, 2024020002, "TOR"), row(built, 2024020002, "BOS")
+    assert (leafs.moneyline, leafs.puck_line, leafs.puck_line_odds) == (130, -1.5, -190)
+    assert (bruins.moneyline, bruins.puck_line, bruins.puck_line_odds) == (-150, 1.5, 160)
+    assert leafs.total_line == 6.0
+
+    # lines without ESPN's home team are never flipped against the NHL's ids
+    bare = {"2024020002": odds}
+    built = nhl.build_games(SCHEDULE, REPORTS, TEAMS, bare, today=TODAY)
+    assert row(built, 2024020002, "TOR").moneyline == -150
