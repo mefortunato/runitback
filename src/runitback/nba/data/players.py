@@ -48,6 +48,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ...core.remote import read_remote
 from ..vocab import canon_team
 
 log = logging.getLogger(__name__)
@@ -152,7 +153,7 @@ def download_box(season: int, raw_dir: Path, force: bool = False, league: Player
     if path.exists() and not force:
         return path
     try:
-        df = pd.read_parquet(url.format(season=season))
+        df = read_remote(pd.read_parquet, url.format(season=season))
     except Exception as e:  # not published (e.g. a season that hasn't started)
         log.warning("could not download the %d player box scores (%s)", season, e)
         return None

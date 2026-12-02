@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ...core.remote import read_remote
 from ..vocab import TEAM_ALIASES
 
 log = logging.getLogger(__name__)
@@ -64,7 +65,8 @@ def _fetch(url: str, path: Path, force: bool) -> Path | None:
     if path.exists() and not force:
         return path
     try:
-        df = pd.read_csv(url, low_memory=False) if url.endswith(".csv") else pd.read_parquet(url)
+        read = (lambda u: pd.read_csv(u, low_memory=False)) if url.endswith(".csv") else pd.read_parquet
+        df = read_remote(read, url)
     except Exception as e:  # not published (e.g. participation for the current season)
         log.warning("could not download %s (%s)", url, e)
         return None

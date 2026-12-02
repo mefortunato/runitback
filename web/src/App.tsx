@@ -8,6 +8,7 @@ import { ThemeToggle } from "./theme";
 import SportPage from "./predictions/SportPage";
 import GlobalSearch from "./predictions/components/GlobalSearch";
 import { api } from "./predictions/lib/api";
+import { sportTabLink } from "./predictions/lib/links";
 import { useData } from "./predictions/useData";
 import { navSports, sportById } from "./sports";
 
@@ -37,7 +38,8 @@ export default function App() {
   const page = route(path);
   // the nav lists a sport once it has predictions (or a generator); sports.json is shared with
   // the predictions pages (loaded once)
-  const { data: exported } = useData(() => api.sports().then((s) => s.map((i) => i.sport)).catch(() => []), []);
+  const { data: infos } = useData(() => api.sports().catch(() => []), []);
+  const exported = infos?.map((i) => i.sport);
   const current = sportById(path.split("/")[1]);
   const nav = navSports(exported);
   if (current && !nav.includes(current)) nav.push(current);  // a direct link still shows its tab
@@ -46,16 +48,18 @@ export default function App() {
   useEffect(() => {
     document.querySelector(".site-header nav a.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [path, nav.length]);
-  const tab = (to: string, label: string) => {
-    const on = to === "/" ? path === "/" : path === to || path.startsWith(to + "/");
-    return <Link key={to} to={to} className={on ? "selected" : ""} aria-current={on ? "page" : undefined}>{label}</Link>;
+  const tab = (base: string, label: string, to = base) => {
+    const on = base === "/" ? path === "/" : path === base || path.startsWith(base + "/");
+    return <Link key={base} to={to} className={on ? "selected" : ""} aria-current={on ? "page" : undefined}>{label}</Link>;
   };
   return (
     <div className="app">
       <header className="site-header">
         <Link to="/" className="brand">Run It Back</Link>
         <div className="header-actions">
-          <nav aria-label="Sports">{tab("/", "Home")}{nav.map((s) => tab(`/${s.id}`, s.label))}</nav>
+          <nav aria-label="Sports">{tab("/", "Home")}{nav.map((s) => tab(`/${s.id}`, s.label,
+            // switching sports keeps the page (Recent, Rankings, ...) when the new sport has it
+            current && s.id !== current.id ? sportTabLink(path, s.id, infos?.find((i) => i.sport === s.id), s.generator) : `/${s.id}`))}</nav>
           <div className="header-search"><GlobalSearch current={current?.id} /></div>
           <ThemeToggle />
         </div>

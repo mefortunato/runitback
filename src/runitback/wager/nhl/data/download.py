@@ -214,7 +214,8 @@ def build_games(
     names = team_names(teams)
     for side in ("home", "away"):
         games[f"{side}_display_name"] = games[f"{side}_id"].map(names)
-    games = espn.join_lines(games, lines)
+    # keyed by the league's ids: the lines carry the ESPN home team's id
+    games = espn.join_lines(games, lines, espn_keyed=False)
     games = games.rename(columns={"spread_line": "puck_line"})
     for side in ("home", "away"):
         games = games.rename(columns={f"{side}_spread_odds": f"{side}_puck_line_odds"})
@@ -261,9 +262,10 @@ def build_games(
 # ----------------------------------------------------------------- download
 def espn_ids(
     games: pd.DataFrame, season: int, final: bool, cache: espn.Cache
-) -> pd.Series:
+) -> tuple[pd.Series, pd.DataFrame]:
     """ESPN's id of each of a season's games (``schedule_frame`` rows), from
-    its monthly scoreboards (finished seasons' cached)."""
+    its monthly scoreboards (finished seasons' cached), and those
+    scoreboards' events (:func:`espn.events_frame`)."""
     events = []
     for month in months(season):
         name = f"scoreboard_{month}.json" if final else None
@@ -278,7 +280,7 @@ def espn_ids(
     events = pd.concat(events, ignore_index=True)
     local = games["start"].dt.tz_convert("America/New_York")
     frame = games.assign(game_date=local.dt.strftime("%Y-%m-%d"))
-    return espn.match_events(frame, events, espn_keys(events))
+    return espn.match_events(frame, events, espn_keys(events)), events
 
 
 def espn_keys(events: pd.DataFrame) -> dict[str, str]:
@@ -323,7 +325,7 @@ def fetch_season(
     lines = {}
     games = schedule_frame(schedule, team_codes(teams))
     if season >= FIRST_LINES_SEASON and len(games):
-        games["espn_id"] = espn_ids(games, season, final, cache)
+        games["espn_id"], events = espn_ids(games, season, final, cache)
         games = games.dropna(subset=["espn_id"])
         finished, soon = espn.lines_to_fetch(games, today, lines_days)
         to_espn = dict(zip(games["game_id"], games["espn_id"]))
@@ -334,7 +336,7 @@ def fetch_season(
             cache,
             lambda g: espn.fetch_odds("hockey", "nhl", g),
         )
-        lines = {g: by_espn[e] for g, e in to_espn.items() if e in by_espn}
+        lines = espn.event_lines(to_espn, by_espn, events)
     return schedule, reports, lines
 
 
