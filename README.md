@@ -600,8 +600,9 @@ simulator yet.
 ```bash
 runitback nhl download --start 2011 --end 2027   # → data/nhl/raw/: play-by-play, schedule, players, gap shift charts
 runitback nhl events --start 2011 --end 2027     # → data/nhl/processed/{events_<season>,games,players}.parquet, prints coverage
-runitback nhl lineups                            # → data/nhl/processed/{played,projected}_lineups.parquet, prints the check vs actual
+runitback nhl lineups [--live]                   # → data/nhl/processed/{played,projected}_lineups.parquet (--live: + projected_lineups_upcoming.parquet), prints the check vs actual
 runitback nhl player-values --start 2011 --end 2027  # → data/nhl/processed/{segments,shots}.parquet; player_values/nhl/{pv,pv_actual,fits,goalie_fits}.parquet, usage.json, values_latest.csv
+                                                 #   (--upcoming <lineups>: + the upcoming games' rows; --reuse <dir>: refit only the non-final weeks)
 ```
 
 | Piece | File | What it does |

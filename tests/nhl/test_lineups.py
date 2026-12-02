@@ -13,6 +13,7 @@ from runitback.nhl.data.lineups import (
     played_lineups,
     projected_lineups,
     team_games,
+    upcoming_lineups,
     usual_starter,
 )
 
@@ -185,6 +186,46 @@ def test_build_lineups(tmp_path):
     summary = build_lineups(tmp_path)
     assert summary[2025]["skaters"] == 1.0 and summary[2025]["goalie_prev"] == 1.0
     assert (tmp_path / "projected_lineups.parquet").exists() and (tmp_path / "played_lineups.parquet").exists()
+
+
+def schedule():
+    """Games 1-4 final; 5 upcoming on 2025-01-09; 6 upcoming but after the window; 7 final, not in the events."""
+    rows = [dict(game_id=g, season=2025, game_type="REG", game_date=d, home="BOS", away="TOR", state=7)
+            for g, d in DATES.items()]
+    rows += [dict(game_id=5, season=2025, game_type="REG", game_date="2025-01-09", home="TOR", away="BOS", state=1),
+             dict(game_id=6, season=2025, game_type="REG", game_date="2025-01-20", home="BOS", away="TOR", state=1),
+             dict(game_id=7, season=2025, game_type="REG", game_date="2025-01-08", home="BOS", away="TOR", state=7)]
+    return pd.DataFrame(rows)
+
+
+def test_upcoming_lineups_are_each_teams_last_game():
+    played = toy()
+    up = upcoming_lineups(played, schedule(), "2025-01-08", days=2)
+    assert set(up.game_id) == {5}                      # not the final 7, nor 6 after the window
+    bos = up[up.team == "BOS"].set_index("player_id")
+    assert (bos.side == "away").all() and (bos.prev_game_id == 4).all() and (bos.rest_days == 2).all()
+    assert 112 in bos.index and 113 not in bos.index   # game 4's skaters (113 played game 3 only)
+    g = bos[bos.group == "G"]
+    assert g.index.tolist() == [1] and g.goalie_prev.all() and not g.goalie_actual.any()   # game 4's starter
+    assert bos.loc[101, "line"] == 1 and bos.loc[101, "prev_toi"] > 0
+    tor = up[up.team == "TOR"]
+    assert (tor.side == "home").all() and tor.player_id.isin(OF + OD + [9]).all()
+    assert list(up.columns) == list(projected_lineups(played).columns)
+    assert upcoming_lineups(played, schedule(), "2025-02-01").empty
+
+
+def test_build_lineups_live(tmp_path):
+    proc, raw = tmp_path / "processed", tmp_path / "raw"
+    proc.mkdir(), raw.mkdir()
+    ev = pd.concat([game_events(g) for g in DATES], ignore_index=True)
+    ev.to_parquet(proc / "events_2025.parquet")
+    games_table().to_parquet(proc / "games.parquet")
+    GROUPS.rename("group").rename_axis("player_id").reset_index().to_parquet(proc / "players.parquet")
+    schedule().to_parquet(raw / "games_2025.parquet")
+    summary = build_lineups(proc, live=True, today="2025-01-09", days=1)
+    assert summary["upcoming"]["games"] == 1 and summary["upcoming"]["team_games"] == 2
+    up = pd.read_parquet(proc / "projected_lineups_upcoming.parquet")
+    assert set(up.game_id) == {5} and up.prev_game_id.eq(4).all()
 
 
 PROCESSED = Path("data/nhl/processed")

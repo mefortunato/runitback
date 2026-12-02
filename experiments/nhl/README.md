@@ -37,6 +37,22 @@ runitback-wager nhl download --first_season 2020 --output_file data/nhl/wager_ga
 python scripts/nhl_player_values.py report              # segment checks, top players, pv vs margin / market
 ```
 
+For live predictions, the upcoming games get a row too, and a rebuild refits only the new weeks:
+
+```bash
+runitback nhl lineups --live                            # + projected_lineups_upcoming.parquet: today and tomorrow
+runitback nhl player-values --start 2011 --end 2027 \
+    --upcoming data/nhl/processed/projected_lineups_upcoming.parquet \
+    --reuse player_values/nhl                           # an earlier build's final weekly fits
+```
+
+- **Upcoming games** are projected like the others: each team's last game in the events, with that game's starter
+  in net. The game's own starter isn't known yet, so there is no `pv_actual` row for it. A game uses the fit for its
+  week (on everything before its Monday).
+- **Reuse:** a week's fit is final once the segments reach its Monday; refitting it then gives the same values
+  (`tests/nhl/test_player_values.py`). Only reuse fits built with the same settings and seasons; after changing
+  either, build without `--reuse`.
+
 - **Run time:** `player-values` takes about 1.5 hours on 2 cores.
   - It builds 11.8M segment rows (2011-2026).
   - It fits 446 weeks (2013-2026).
@@ -46,7 +62,7 @@ python scripts/nhl_player_values.py report              # segment checks, top pl
 |---|---|
 | `pv.parquet` | leak-free: the previous game's starting goalie |
 | `pv_actual.parquet` | the game's actual starter |
-| `fits.parquet`, `goalie_fits.parquet` | every weekly fit, so another lineup projection doesn't need a refit (`game_table(fitted=...)`) |
+| `fits.parquet`, `goalie_fits.parquet` | every weekly fit (`before`: the Monday it was fit before; `final`: the data had reached that Monday), so another lineup projection doesn't need a refit (`game_table(fitted=...)`), and a later build reuses the final weeks (`--reuse`) |
 | `usage.json` | minutes per slot and shots per starter, by season |
 | `values_latest.csv` | the latest fit's values |
 
