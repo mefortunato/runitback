@@ -15,13 +15,6 @@ change leaves that sport's walk-forward results identical.
 from __future__ import annotations
 
 EQUIVALENT_CODE: dict[str, tuple[str, ...]] = {
-    # H6: the NHL's player-value lineup layout on its Sport (read only by a model with lineup features)
-    # and the RUNITBACK_NHL_PLAYER_VALUES switch: without it the NHL model trains and predicts as before.
-    # The NHL code before H6.
-    # nhl
-    "f27c37a2baf07c549cc8665457c7aab839aaa578e9212e3d3b591aac735eaf4c": (
-        "f6cf67fafa509065020a88a9c1813e1447f0870fad5f865bbde26e584426672f",
-    ),
     # W2: the WNBA's player-value lineup layout on its Sport (read only by a model with lineup
     # features, and by the lineup editor) and the RUNITBACK_WNBA_PLAYER_VALUES switch: without it the
     # WNBA model trains and predicts as before. The WNBA code before W2.
