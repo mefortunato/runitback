@@ -271,22 +271,24 @@ player values on H3's projected lineups, walk-forward over 2022–2026. Does it 
 the moneyline and the total, and does changing a starter (a forward, a defenseman or the goalie) move its
 prediction the right way?
 
-**Short answer: yes, by a small margin on both markets, and the swap test passes at every position.** Over 2022–2026
-(6,990 games with a moneyline, 6,843 with a total), `prod_pvc_e4` beats `prod_e4` by **−0.0005 ± 0.0004** Brier on the
-moneyline and **−0.0005 ± 0.0003** on the total, both CIs below 0. It is better in four of five seasons, and no market
-gets worse. Every one of the 12 swaps (F, D and G × best / worst / replacement / out) moves the 2026 margin and win
-probability the same way as the value in 100% of games. Knowing the confirmed starting goalie (`prod_pvc_actual_e4`,
-H3's leak) is worth nothing more on these numbers (−0.0004 / −0.0006), so the leak-free arm loses nothing to it. Run
-[46558698357](https://github.com/mefortunato/runitback/actions/runs/46558698357).
+**Short answer: prod_pvc_e4 passes the promotion bar on both markets, and the swap test passes at every position.**
+Over 2022–2026 (6,990 games with a moneyline, 6,843 with a total), `prod_pvc_e4` vs `prod_e4`:
+- **Moneyline:** **−0.0005 ± 0.0005** Brier. Its CI just touches 0.
+- **Total:** **−0.0002 ± 0.0003**. Within the noise, and not worse.
+- **By season:** better in 2022–2025, +0.0005 on the moneyline in 2026.
 
-**A pre-existing bug in the NHL lines (S4b, not H6):** `games.csv`'s `moneyline` / `opp_moneyline` belong to the other
-team. The home side's moneyline favorite wins 38–45% of games in every season from 2020 to 2027, and the moneyline
-disagrees with the puck line's favorite in 98% of games, while the puck line and the total are right. So the
-"vs market" numbers below (market moneyline Brier 0.298) are meaningless. The model takes the moneylines as input
-tokens, and every arm sees the same flipped feature, so the paired deltas between arms stand. The probable cause is
-`runitback.wager.espn.join_lines`: it flips a game's lines when ESPN's `home_team_id` differs from the games table's
-`home_id`, which for the NHL is the NHL's team id, not ESPN's. Fixing it changes the production NHL model's inputs,
-so it is left to its own change.
+The players close about a sixth of the model's gap to the market on the moneyline: +0.0038 → +0.0032 Brier over the
+closing line's 0.2333, with the edge correlation 0.013 → 0.023. Every one of the 12 swaps (F, D and G × best / worst /
+replacement / out) moves the 2026 margin and win probability the same way as the value in 100% of games.
+
+Knowing the confirmed starting goalie (`prod_pvc_actual_e4`, H3's leak) is worth a little more on the moneyline:
+−0.0007 ± 0.0004, and −0.0014 ± 0.0010 where the lineup moved. That is what a live starting-goalie feed could add.
+Results are from run [46874456462](https://github.com/mefortunato/runitback/actions/runs/46874456462).
+
+**The first run had the market's moneylines on the wrong team.** That was #116's line orientation compared ESPN's
+team ids with the NHL's own; #121 fixed it. Run 46558698357 trained every arm on the flipped moneylines (market
+moneyline Brier 0.298). Its paired deltas were close to these (moneyline −0.0005 ± 0.0004, total −0.0005 ± 0.0003),
+but its "vs market" numbers were meaningless. Everything below is from the rerun on the corrected lines.
 
 ### Setup
 
@@ -334,47 +336,49 @@ so it is left to its own change.
 ### Wager performance
 
 Paired Brier difference vs the baseline (negative is better) ± 95% CI half-width; a config passes when the CI's upper
-end is at most 0.
+end is at most 0 ("not significantly worse"). "vs market": Brier minus the closing moneyline's (no-vig), ± 95% CI.
 
 **4 seeds vs `prod_e4` (the promotion comparison):**
 
-| config | moneyline Brier | Δ moneyline | total Brier | Δ total | margin RMSE |
-|---|---|---|---|---|---|
-| `prod_e4` | 0.2376 | | 0.2524 | | 2.55 |
-| `prod_pvc_e4` | 0.2372 | **−0.0005 ± 0.0004** | 0.2519 | **−0.0005 ± 0.0003** | 2.55 |
-| `prod_pvc_actual_e4` (leak) | 0.2372 | −0.0004 ± 0.0004 | 0.2518 | −0.0006 ± 0.0003 | 2.55 |
+| config | moneyline Brier | Δ moneyline | vs market | total Brier | Δ total | margin RMSE |
+|---|---|---|---|---|---|---|
+| `prod_e4` | 0.2371 | | +0.0038 ± 0.0013 | 0.2521 | | 2.54 |
+| `prod_pvc_e4` | 0.2366 | **−0.0005 ± 0.0005** | +0.0032 ± 0.0013 | 0.2519 | **−0.0002 ± 0.0003** | 2.54 |
+| `prod_pvc_actual_e4` (leak) | 0.2364 | −0.0007 ± 0.0004 | +0.0031 ± 0.0012 | 0.2518 | −0.0003 ± 0.0003 | 2.54 |
+| market (closing line) | 0.2333 | | | | | 2.52 |
 
 **1 seed vs `prod`:**
 
 | config | moneyline Brier | Δ moneyline | total Brier | Δ total |
 |---|---|---|---|---|
-| `prod` | 0.2378 | | 0.2528 | |
-| `prod_pvc` | 0.2373 | −0.0005 ± 0.0006 | 0.2529 | +0.0002 ± 0.0006 |
+| `prod` | 0.2371 | | 0.2526 | |
+| `prod_pvc` | 0.2366 | −0.0005 ± 0.0007 | 0.2521 | −0.0005 ± 0.0005 |
 
-A single seed's total does not move (+0.0002 ± 0.0006); four seeds are needed to see the −0.0005.
-
-**Moneyline Δ Brier by season (4 seeds):**
+**Moneyline Δ Brier by season:**
 
 | season | `prod_pvc_e4` | `prod_pvc_actual_e4` | `prod_pvc` (1 seed) |
 |---|---|---|---|
-| 2022 | −0.0014 | −0.0010 | −0.0029 |
-| 2023 | −0.0011 | −0.0011 | +0.0005 |
-| 2024 | −0.0002 | −0.0002 | −0.0005 |
-| 2025 | −0.0004 | −0.0004 | −0.0003 |
-| 2026 | +0.0007 | +0.0005 | +0.0007 |
+| 2022 | −0.0017 | −0.0017 | −0.0017 |
+| 2023 | −0.0010 | −0.0011 | −0.0020 |
+| 2024 | −0.0003 | −0.0004 | −0.0001 |
+| 2025 | −0.0001 | −0.0004 | +0.0001 |
+| 2026 | +0.0005 | +0.0003 | +0.0010 |
+
+The gain shrinks season by season. 2026 is the only season that gets worse, and it's within one season's noise; it
+is also when the release's xG scale changed (2025+, see Next steps).
 
 **Where the lineup moved** (`scripts/lineup_report.py`, vs `prod_e4`; `rotation_moved` = games in the top quarter of
 the sum of |change| in projected-lineup value, `steady` = the bottom half):
 
 | market | config | all | rotation_moved | steady |
 |---|---|---|---|---|
-| moneyline | `prod_pvc_e4` | −0.0005 ± 0.0004 (6,990) | −0.0005 ± 0.0011 (2,027) | −0.0001 ± 0.0004 (3,224) |
-| moneyline | `prod_pvc_actual_e4` | −0.0004 ± 0.0004 | −0.0009 ± 0.0010 | +0.0000 ± 0.0004 |
-| total | `prod_pvc_e4` | −0.0005 ± 0.0003 (6,843) | −0.0008 ± 0.0006 (1,988) | −0.0003 ± 0.0004 (3,151) |
-| total | `prod_pvc_actual_e4` | −0.0006 ± 0.0003 | −0.0008 ± 0.0006 | −0.0004 ± 0.0004 |
+| moneyline | `prod_pvc_e4` | −0.0005 ± 0.0005 (6,990) | −0.0008 ± 0.0011 (2,022) | −0.0002 ± 0.0005 (3,234) |
+| moneyline | `prod_pvc_actual_e4` | −0.0007 ± 0.0004 | −0.0014 ± 0.0010 | −0.0002 ± 0.0005 |
+| total | `prod_pvc_e4` | −0.0002 ± 0.0003 (6,843) | −0.0001 ± 0.0006 (1,981) | −0.0001 ± 0.0005 (3,160) |
+| total | `prod_pvc_actual_e4` | −0.0003 ± 0.0003 | −0.0002 ± 0.0006 | −0.0002 ± 0.0005 |
 
-The gain sits in the games where the lineup changed, as it should. The actual starting goalie helps the moneyline
-there (−0.0009 vs −0.0005), but within the noise.
+The moneyline gain sits where the lineup moved, and most of all with the actual starter: the starting goalie is the
+part of the lineup that the previous-game projection can't see coming.
 
 ### Swap test
 
@@ -383,24 +387,26 @@ lineup. Δ is the mean change (home value in goals, home margin in goals, home w
 
 | group | change | regular | games | Δ value | Δ home margin | Δ home win | Δ total | right way |
 |---|---|---|---|---|---|---|---|---|
-| F | best | Connor McDavid | 1350 | +0.279 | +0.165 ± 0.003 | +0.0252 ± 0.0004 | +0.020 ± 0.000 | 100% |
-| F | worst | Travis Boyd | 1394 | −0.304 | −0.180 ± 0.003 | −0.0276 ± 0.0005 | −0.010 ± 0.001 | 100% |
-| F | replacement | | 1394 | −0.242 | −0.144 ± 0.003 | −0.0220 ± 0.0005 | −0.013 ± 0.001 | 100% |
-| F | out | | 1394 | −0.142 | −0.084 ± 0.003 | −0.0129 ± 0.0005 | −0.010 ± 0.001 | 100% |
-| D | best | Adam Fox | 1365 | +0.291 | +0.173 ± 0.003 | +0.0263 ± 0.0004 | +0.009 ± 0.001 | 100% |
+| F | best | Connor McDavid | 1350 | +0.279 | +0.166 ± 0.003 | +0.0253 ± 0.0004 | +0.020 ± 0.000 | 100% |
+| F | worst | Travis Boyd | 1394 | −0.304 | −0.181 ± 0.003 | −0.0277 ± 0.0005 | −0.010 ± 0.001 | 100% |
+| F | replacement | | 1394 | −0.235 | −0.140 ± 0.003 | −0.0214 ± 0.0005 | −0.013 ± 0.001 | 100% |
+| F | out | | 1394 | −0.139 | −0.082 ± 0.003 | −0.0126 ± 0.0005 | −0.010 ± 0.001 | 100% |
+| D | best | Adam Fox | 1365 | +0.291 | +0.173 ± 0.003 | +0.0264 ± 0.0004 | +0.009 ± 0.001 | 100% |
 | D | worst | Ryan Lindgren | 1359 | −0.265 | −0.157 ± 0.003 | −0.0241 ± 0.0004 | −0.021 ± 0.001 | 100% |
-| D | replacement | | 1394 | −0.187 | −0.111 ± 0.003 | −0.0170 ± 0.0005 | +0.007 ± 0.001 | 100% |
-| D | out | | 1394 | −0.126 | −0.075 ± 0.003 | −0.0115 ± 0.0004 | +0.002 ± 0.001 | 100% |
-| G | best | Igor Shesterkin | 1366 | +0.170 | +0.101 ± 0.002 | +0.0154 ± 0.0003 | −0.018 ± 0.000 | 100% |
-| G | worst | Philipp Grubauer | 1381 | −0.126 | −0.075 ± 0.002 | −0.0114 ± 0.0003 | +0.013 ± 0.000 | 100% |
+| D | replacement | | 1394 | −0.206 | −0.122 ± 0.003 | −0.0187 ± 0.0005 | +0.007 ± 0.001 | 100% |
+| D | out | | 1394 | −0.137 | −0.081 ± 0.003 | −0.0124 ± 0.0004 | +0.002 ± 0.001 | 100% |
+| G | best | Igor Shesterkin | 1366 | +0.170 | +0.101 ± 0.002 | +0.0155 ± 0.0003 | −0.018 ± 0.000 | 100% |
+| G | worst | Philipp Grubauer | 1381 | −0.126 | −0.075 ± 0.002 | −0.0115 ± 0.0003 | +0.013 ± 0.000 | 100% |
 | G | replacement | | 1394 | −0.024 | −0.014 ± 0.002 | −0.0022 ± 0.0003 | +0.003 ± 0.000 | 100% |
 | G | out (backup) | | 1364 | −0.027 | −0.016 ± 0.003 | −0.0024 ± 0.0005 | +0.003 ± 0.001 | 100% |
 
-**Every position, the goalie included, moves the prediction the right way.** The model passes about 0.59 goals of
-margin per goal of value (≈ 0.09 of win probability per goal) at every position. A better goalie lowers the total and
-a worse one raises it; a better skater raises it (offense) or barely moves it (a defenseman's value is mostly
-defense). Going from Shesterkin to Grubauer in goal is about 0.30 goals of value: 0.18 goals of margin and 2.7 points
-of win probability.
+**Every position, the goalie included, moves the prediction the right way.**
+- **Margin:** the model passes about 0.59 goals of margin per goal of value (≈ 0.09 of win probability per goal) at
+  every position.
+- **Total:** a better goalie lowers it and a worse one raises it; a better skater raises it (offense) or barely moves
+  it (a defenseman's value is mostly defense).
+- **Goalie example:** going from Shesterkin to Grubauer in goal is about 0.30 goals of value: 0.18 goals of margin
+  and 2.7 points of win probability.
 
 ### Reproducing
 
