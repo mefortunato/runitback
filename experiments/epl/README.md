@@ -317,3 +317,24 @@ or Elo, even on the games where the lineup changed most. The remaining ~0.009 RP
 price-based lineup values. Possible reasons, not tested here: the price is a coarse proxy for a player's quality, the
 sign-constrained terms are too restrictive, and 1,900 games leave the CIs at about +-0.0008. E5 (promote and serve) has
 nothing to promote over Elo; whether to serve Elo or keep the EPL sport off the app is the user's decision.
+
+## Totals: the transformer with a goals-total head (2026-12)
+
+Run: `epl-wager-experiment.yml`, stage `final`, arms `tf_e4,tf_tot_e4` (reference `tf_e4`). `tf_tot` is `tf` plus the goals
+total as a second target (loss weight 1), a distribution over 0-12 goals, served as `pred_total` and P(over 2.5). The
+market's total is always the 2.5-goal line, with over/under odds; its P(over) is the no-vig price.
+
+| config | n | Brier P(over) | market Brier | Δ Brier vs market | RMSE total | RMSE of a constant 2.5 | mean pred / actual |
+|---|---|---|---|---|---|---|---|
+| tf_tot_e4 | 1900 | 0.2456 | 0.2399 | +0.0057 ± 0.0031 | 1.663 | 1.716 | 2.75 / 2.93 |
+
+- **The model's P(over) is worse than the market's.** The paired difference is +0.0057 ± 0.0031 (positive is worse), so the CI
+  excludes 0. The market's over/under price is better than ours.
+- **It predicts too few goals**: the mean predicted total is 2.75 against 2.93 actual over 2022-2026.
+- **The "line RMSE" and the edge correlation (+0.107) say little here.** The line is always 2.5, so that RMSE is a constant's, and
+  the market's information is in its over/under odds, not in the line. The Brier comparison is the fair one.
+- **The head costs the win/draw/loss little**: RPS 0.20328 against `tf_e4`'s 0.20282, Δ +0.00045 ± 0.00060 (CI includes 0).
+
+**Conclusion.** The transformer can serve a total and a P(over), but it does not beat the market's over/under price; served
+in the app it would be a model estimate shown beside the market, not an edge. No bet or staking recommendation on totals is
+supported by this result.
