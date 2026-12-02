@@ -841,6 +841,18 @@ runitback-wager epl backtest --games data/epl/games.csv --family elo   # RPS of 
 runitback epl download --start 2020                             # → data/epl/players.parquet; checks every season against the games table
 ```
 
+**In the app.** The served model is `tf_tot_e4` (`runitback.wager.epl.PRODUCTION`): the transformer with a goals-total head,
+a 4-seed ensemble. On 2022-2026 it is not distinguishable from Elo on the ranked probability score and is about
+0.009 behind the market's closing price, and its P(over 2.5) is worse than the market's
+(`experiments/epl/README.md`); the app shows it beside the market, not as an edge. `runitback.wager.web.sports.epl` is the
+view and `Snapshot` has a three-way mode (`GameSchema.draws`): a prediction carries `win_prob`, `draw_prob` and
+`away_prob` beside the market's no-vig `market_prob`, `market_draw_prob` and `market_away_prob`; its pick is the outcome
+the model rates furthest above the market's; a level game's winner is `draw`; there is no spread pick (the market's
+handicap is the Asian one, which the app does not grade: `has_spread` is false) and the challenge offers the
+over/under only. The pages show home / draw / away bars, a win/draw/loss row in the market table, and the ranked
+probability score on the performance page. *Train predictions* builds it (`build-epl`, no key and no inputs of its
+own) and *Refresh predictions* exports it once Train has published it.
+
 **Games** (`src/runitback/wager/epl/data/download.py`) come from [football-data.co.uk](https://www.football-data.co.uk/englandm.php):
 one CSV per season, no key. One row per team per game, as in the other sports: `result` is the goal
 difference, `location` is +1 / -1 (no neutral sites), seasons are keyed by their ending year (2025-26 is

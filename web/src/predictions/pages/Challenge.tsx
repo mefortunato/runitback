@@ -156,7 +156,7 @@ export default function Challenge({ info }: { info: SportInfo }) {
         </span>
         <span className={cx(s.glance, "tabular")}>
           <span><b>{t.record}</b><small>Record</small></span>
-          <span><b>{t.ats}</b><small>ATS</small></span>
+          {!info.draws && <span><b>{t.ats}</b><small>ATS</small></span>}
           <span><b>{t.scored}</b><small>Scored</small></span>
           <span><b>{t.allowed}</b><small>Allowed</small></span>
         </span>

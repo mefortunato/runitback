@@ -5,18 +5,23 @@ import s from "./SpreadChart.module.css";
 const WIDTH = 440, GUTTER = 56, PAD = 14, ROW = 26, TOP = 24;
 
 // All values are the home team's margin: right of center favors the home team.
-export default function SpreadChart({ home, away, spread = null, model = null, result = null }: {
+export default function SpreadChart({ home, away, spread = null, model = null, result = null, goals = false }: {
   home: Team; away: Team; spread?: number | null; model?: number | null; result?: number | null;
+  /** Margins of a few goals (football): ±3 or so with a tick at each goal, not ±10 points. */
+  goals?: boolean;
 }) {
   const rows = [
     { key: "vegas", label: "Vegas", value: spread, text: spreadLabel(home, away, spread) },
     { key: "model", label: "Model", value: model, text: model === null ? "" : marginLabel(home, away, model) },
     { key: "final", label: "Final", value: result, text: result === null ? "" : marginLabel(home, away, result) },
   ].filter((r) => r.value !== null && r.value !== undefined) as { key: string; label: string; value: number; text: string }[];
-  const range = Math.max(10, Math.ceil(Math.max(0, ...rows.map((r) => Math.abs(r.value))) + 3));
+  const widest = Math.max(0, ...rows.map((r) => Math.abs(r.value)));
+  const range = goals ? Math.max(3, Math.ceil(widest + 1)) : Math.max(10, Math.ceil(widest + 3));
   const height = TOP + rows.length * ROW + 18;
   const x = (v: number) => GUTTER + PAD + ((v + range) / (2 * range)) * (WIDTH - GUTTER - 2 * PAD);
-  const ticks = [-14, -7, 0, 7, 14].filter((t) => Math.abs(t) < range).concat(range > 21 ? [-21, 21] : []);
+  const ticks = goals
+    ? [-4, -3, -2, -1, 0, 1, 2, 3, 4].filter((t) => Math.abs(t) < range)
+    : [-14, -7, 0, 7, 14].filter((t) => Math.abs(t) < range).concat(range > 21 ? [-21, 21] : []);
   const edge = spread !== null && model !== null ? [Math.min(spread, model), Math.max(spread, model)] : null;
   const anchor = (v: number) => (x(v) > WIDTH - 110 ? "end" : "start");
   const textX = (v: number) => (anchor(v) === "end" ? x(v) - 10 : x(v) + 10);

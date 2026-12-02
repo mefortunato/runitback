@@ -91,7 +91,7 @@ export default function Game({ info, gameId }: { info: SportInfo; gameId: string
           {sportById(info.sport)?.generator && <Link className="pill" to={generate}>▶ Generate this matchup play by play</Link>}
         </div>
         <div className={s.chart}>
-          <SpreadChart home={game.home} away={game.away} spread={game.spread} model={prediction?.margin ?? null} result={result?.margin ?? null} />
+          <SpreadChart home={game.home} away={game.away} spread={game.spread} model={prediction?.margin ?? null} result={result?.margin ?? null} goals={info.draws} />
         </div>
         {prediction && (prediction.market_prob != null
           ? <ProbabilityCompare home={game.home} away={game.away} model={prediction.win_prob} market={prediction.market_prob}
@@ -99,7 +99,7 @@ export default function Game({ info, gameId }: { info: SportInfo; gameId: string
           : <WinProbBar home={game.home} away={game.away} probability={prediction.win_prob} draw={prediction.draw_prob ?? null} />)}
         {(game.total_line != null || prediction?.total != null) && (
           <div className={s.chart}>
-            <TotalChart line={game.total_line} model={prediction?.total ?? null} result={result?.total ?? null} />
+            <TotalChart line={game.total_line} model={prediction?.total ?? null} result={result?.total ?? null} goals={info.draws} />
           </div>
         )}
         <MarketTable game={game} prediction={prediction} result={result} hasSpread={info.has_spread} />
@@ -116,7 +116,7 @@ export default function Game({ info, gameId }: { info: SportInfo; gameId: string
           <LineCalculator game={game} prediction={prediction} pricing={info.pricing} books={odds?.books ?? []} hasSpread={info.has_spread} />
         </div>
       )}
-      <MatchupDetails matchup={game} dateLabel={info.date_label} splitSeason={info.split_season} />
+      <MatchupDetails matchup={game} dateLabel={info.date_label} splitSeason={info.split_season} showAts={!info.draws} />
     </div>
   );
 }

@@ -4,8 +4,10 @@ const WIDTH = 440, GUTTER = 56, PAD = 14, ROW = 26, TOP = 24;
 
 // Combined points on one axis: the Vegas line, the model's total and the final, with the gap
 // between line and model shaded.
-export default function TotalChart({ line = null, model = null, result = null }: {
+export default function TotalChart({ line = null, model = null, result = null, goals = false }: {
   line?: number | null; model?: number | null; result?: number | null;
+  /** Totals of a few goals (football): an axis of about 6 goals with a tick at each, not ~30 points. */
+  goals?: boolean;
 }) {
   const rows = [
     { key: "vegas", label: "Vegas", value: line, text: line == null ? "" : `O/U ${line}` },
@@ -14,12 +16,13 @@ export default function TotalChart({ line = null, model = null, result = null }:
   ].filter((r) => r.value !== null && r.value !== undefined) as { key: string; label: string; value: number; text: string }[];
   const values = rows.map((r) => r.value);
   // at least ~30 points of axis around the values, and 6 beyond the outermost
-  const pad = Math.max(6, (30 - (Math.max(...values) - Math.min(...values))) / 2);
-  const low = Math.floor((Math.min(...values) - pad) / 5) * 5;
-  const high = Math.ceil((Math.max(...values) + pad) / 5) * 5;
+  const unit = goals ? 1 : 5;
+  const pad = goals ? Math.max(1, (6 - (Math.max(...values) - Math.min(...values))) / 2) : Math.max(6, (30 - (Math.max(...values) - Math.min(...values))) / 2);
+  const low = goals ? Math.max(0, Math.floor(Math.min(...values) - pad)) : Math.floor((Math.min(...values) - pad) / unit) * unit;
+  const high = Math.ceil((Math.max(...values) + pad) / unit) * unit;
   const height = TOP + rows.length * ROW + 18;
   const x = (v: number) => GUTTER + PAD + ((v - low) / (high - low)) * (WIDTH - GUTTER - 2 * PAD);
-  const step = high - low > 40 ? 10 : 5;
+  const step = goals ? 1 : high - low > 40 ? 10 : 5;
   const ticks: number[] = [];
   for (let t = Math.ceil(low / step) * step; t <= high; t += step) ticks.push(t);
   const gap = line != null && model != null ? [Math.min(line, model), Math.max(line, model)] : null;
