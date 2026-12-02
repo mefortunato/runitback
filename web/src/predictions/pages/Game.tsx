@@ -85,7 +85,7 @@ export default function Game({ info, gameId }: { info: SportInfo; gameId: string
           ) : <span className="pill">No model prediction for this game</span>}
           {result && (
             <span className={cx("pill", coveredTeam !== null && "good")}>
-              {result.covered === "push" ? "Push" : coveredTeam ? `${coveredTeam.team} covered` : "Final"}
+              {info.draws ? (result.winner === "draw" ? "Draw" : "Final") : result.covered === "push" ? "Push" : coveredTeam ? `${coveredTeam.team} covered` : "Final"}
             </span>
           )}
           {sportById(info.sport)?.generator && <Link className="pill" to={generate}>▶ Generate this matchup play by play</Link>}
@@ -94,8 +94,9 @@ export default function Game({ info, gameId }: { info: SportInfo; gameId: string
           <SpreadChart home={game.home} away={game.away} spread={game.spread} model={prediction?.margin ?? null} result={result?.margin ?? null} />
         </div>
         {prediction && (prediction.market_prob != null
-          ? <ProbabilityCompare home={game.home} away={game.away} model={prediction.win_prob} market={prediction.market_prob} />
-          : <WinProbBar home={game.home} away={game.away} probability={prediction.win_prob} />)}
+          ? <ProbabilityCompare home={game.home} away={game.away} model={prediction.win_prob} market={prediction.market_prob}
+              modelDraw={prediction.draw_prob ?? null} marketDraw={prediction.market_draw_prob ?? null} />
+          : <WinProbBar home={game.home} away={game.away} probability={prediction.win_prob} draw={prediction.draw_prob ?? null} />)}
         {(game.total_line != null || prediction?.total != null) && (
           <div className={s.chart}>
             <TotalChart line={game.total_line} model={prediction?.total ?? null} result={result?.total ?? null} />
@@ -110,7 +111,7 @@ export default function Game({ info, gameId }: { info: SportInfo; gameId: string
         </div>
       )}
       {odds && <div className="section"><Sportsbooks home={game.home} away={game.away} odds={odds} /></div>}
-      {prediction && !result && info.pricing && (
+      {prediction && !result && info.pricing && !info.draws && (
         <div className="section">
           <LineCalculator game={game} prediction={prediction} pricing={info.pricing} books={odds?.books ?? []} hasSpread={info.has_spread} />
         </div>

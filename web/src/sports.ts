@@ -21,6 +21,7 @@ export const SPORTS: SportDef[] = [
   { id: "wcbb", label: "WCBB", generator: false },
   { id: "nhl", label: "NHL", generator: false },
   { id: "mlb", label: "MLB", generator: false },
+  { id: "epl", label: "Premier League", generator: false },
 ];
 
 export const sportById = (id: string | undefined) => SPORTS.find((s) => s.id === id);

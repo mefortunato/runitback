@@ -29,7 +29,7 @@ export default function GameCard({ game: built, sport, odds = null, hasSpread = 
         <span className="muted small">{kickoffLabel(game.kickoff)}</span>
       </div>
       <SpreadChart home={game.home} away={game.away} spread={game.spread} model={prediction.margin} />
-      <WinProbBar home={game.home} away={game.away} probability={prediction.win_prob} />
+      <WinProbBar home={game.home} away={game.away} probability={prediction.win_prob} draw={prediction.draw_prob ?? null} />
       <MarketTable game={game} prediction={prediction} hasSpread={hasSpread} />
       {odds && (
         <div className={`${s.lines} muted small`}>

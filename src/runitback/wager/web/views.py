@@ -166,7 +166,7 @@ class SportView:
     ranking_every: int | None = None
 
 
-BUILTIN_VIEWS = ("nfl", "cfb", "nba", "cbb", "wnba", "wcbb", "nhl", "mlb")
+BUILTIN_VIEWS = ("nfl", "cfb", "nba", "cbb", "wnba", "wcbb", "nhl", "mlb", "epl")
 _views: dict[str, SportView] = {}
 
 

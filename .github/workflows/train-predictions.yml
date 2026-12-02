@@ -41,7 +41,7 @@
 # (CBBD_API_KEY, about a dozen requests a season, a quota shared with CFB's); without the key the build
 # would need ~85,000 ESPN odds requests, so it stops.
 #
-# Each sport is built by .github/workflows/wager-sport.yml, in parallel (`build-nfl`, `build-nba`, `build-cfb`, `build-wcbb`, `build-cbb`; each with its
+# Each sport is built by .github/workflows/wager-sport.yml, in parallel (`build-nfl`, `build-nba`, `build-cfb`, `build-wcbb`, `build-cbb`, `build-epl`; each with its
 # own runner and time limit) and `publish` lays what was built over the published web data: a sport
 # whose build failed keeps its previous data, and the others are published.
 #
@@ -100,6 +100,12 @@ on:
           has them all, as a 4-seed season's time is not yet measured here
         type: string
         default: "1"
+      max_new_seasons_epl:
+        description: >-
+          max_new_seasons for the Premier League alone (empty: use max_new_seasons; all, or a number, 0 included).
+          Its first run has no cached season: it backtests the last five, a 4-seed ensemble each
+        type: string
+        default: ""
   schedule:
     - cron: "41 7 1 * *" # the 1st of each month
 
@@ -704,11 +710,21 @@ jobs:
         tar -xzf dl/cbb/cbb-espn-cache.tar.gz -C data/cbb/espn_cache
       max_new_seasons: ${{ inputs.max_new_seasons_cbb || inputs.max_new_seasons }}
       refresh_backtest: ${{ inputs.refresh_backtest || false }}
+  # The Premier League (experiments/epl: tf_tot_e4, runitback.wager.epl): its games (football-data.co.uk,
+  # closing prices included) download in the build's own prep, with no key and no inputs of its own
+  # (the player data stays out of the model: experiments/epl/README.md).
+  build-epl:
+    uses: ./.github/workflows/wager-sport.yml
+    secrets: inherit
+    with:
+      sport: epl
+      max_new_seasons: ${{ inputs.max_new_seasons_epl || inputs.max_new_seasons }}
+      refresh_backtest: ${{ inputs.refresh_backtest || false }}
   # Lays the sports built in this run over the published web data, so a sport that failed (or was
   # not built) keeps what it had, and publishes it.
   publish:
-    needs: [build-nfl, build-nba, build-cfb, build-wcbb, build-cbb]
-    if: ${{ !cancelled() && (needs.build-nfl.result == 'success' || needs.build-nba.result == 'success' || needs.build-cfb.result == 'success' || needs.build-wcbb.result == 'success' || needs.build-cbb.result == 'success') }}
+    needs: [build-nfl, build-nba, build-cfb, build-wcbb, build-cbb, build-epl]
+    if: ${{ !cancelled() && (needs.build-nfl.result == 'success' || needs.build-nba.result == 'success' || needs.build-cfb.result == 'success' || needs.build-wcbb.result == 'success' || needs.build-cbb.result == 'success' || needs.build-epl.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -734,7 +750,7 @@ jobs:
             cp -a "$d/." "webdata/$sport/"
             echo "built $sport"
           done
-          echo "NFL: ${{ needs.build-nfl.result }}, NBA: ${{ needs.build-nba.result }}, CFB: ${{ needs.build-cfb.result }}, WCBB: ${{ needs.build-wcbb.result }}, CBB: ${{ needs.build-cbb.result }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "NFL: ${{ needs.build-nfl.result }}, NBA: ${{ needs.build-nba.result }}, CFB: ${{ needs.build-cfb.result }}, WCBB: ${{ needs.build-wcbb.result }}, CBB: ${{ needs.build-cbb.result }}, EPL: ${{ needs.build-epl.result }}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish the predictions-webdata release asset
         run: |
           tar -czf webdata.tar.gz -C webdata .

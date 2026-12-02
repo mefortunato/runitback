@@ -88,3 +88,48 @@ def team_codes(names) -> dict[str, tuple[str, str]]:
             "runitback.wager.epl.data.teams.CLUBS"
         )
     return {name: CLUBS[name] for name in names}
+
+
+# Club colors (home shirt, trim) for the web app, by games-table code; a club without an entry gets a neutral
+# grey. No logos: the chip shows the club's code in its colors.
+COLORS = {
+    "ARS": ("#EF0107", "#FFFFFF"), "AVL": ("#670E36", "#95BFE5"), "BAR": ("#D3202A", "#FFFFFF"),
+    "BIR": ("#0000FF", "#FFFFFF"), "BLB": ("#009EE0", "#FFFFFF"), "BLP": ("#F68712", "#FFFFFF"),
+    "BOL": ("#263C7E", "#FFFFFF"), "BOU": ("#DA291C", "#000000"), "BRD": ("#800000", "#F5C400"),
+    "BRE": ("#E30613", "#FFFFFF"), "BHA": ("#0057B8", "#FFFFFF"), "BUR": ("#6C1D45", "#99D6EA"),
+    "CAR": ("#0070B5", "#FFFFFF"), "CHA": ("#D4021D", "#FFFFFF"), "CHE": ("#034694", "#FFFFFF"),
+    "COV": ("#59CBE8", "#FFFFFF"), "CRY": ("#1B458F", "#C4122E"), "DER": ("#000000", "#FFFFFF"),
+    "EVE": ("#003399", "#FFFFFF"), "FUL": ("#FFFFFF", "#000000"), "HUD": ("#0E63AD", "#FFFFFF"),
+    "HUL": ("#F5A12D", "#000000"), "IPS": ("#3A64A3", "#FFFFFF"), "LEE": ("#FFCD00", "#1D428A"),
+    "LEI": ("#003090", "#FDBE11"), "LIV": ("#C8102E", "#FFFFFF"), "LUT": ("#F78F1E", "#002D62"),
+    "MCI": ("#6CABDD", "#1C2C5B"), "MUN": ("#DA291C", "#FBE122"), "MID": ("#E2001A", "#FFFFFF"),
+    "NEW": ("#241F20", "#FFFFFF"), "NOR": ("#00A650", "#FFF200"), "NFO": ("#DD0000", "#FFFFFF"),
+    "OLD": ("#0000FF", "#FFFFFF"), "POR": ("#001489", "#FFFFFF"), "QPR": ("#005CAB", "#FFFFFF"),
+    "REA": ("#004494", "#FFFFFF"), "SHU": ("#EE2737", "#000000"), "SHW": ("#0E4EAD", "#FFFFFF"),
+    "SOU": ("#D71920", "#FFFFFF"), "STK": ("#E03A3E", "#FFFFFF"), "SUN": ("#EB172B", "#FFFFFF"),
+    "SWA": ("#FFFFFF", "#000000"), "SWI": ("#DA291C", "#FFFFFF"), "TOT": ("#132257", "#FFFFFF"),
+    "WAT": ("#FBEE23", "#ED2127"), "WBA": ("#122F67", "#FFFFFF"), "WHU": ("#7A263A", "#1BB1E7"),
+    "WIG": ("#1D59AF", "#FFFFFF"), "WIM": ("#003D7E", "#FFF200"), "WOL": ("#FDB913", "#231F20"),
+}  # fmt: skip
+
+
+def load_teams():
+    """Every club's code, name, colors and league, as the web app's team metadata."""
+    import pandas as pd
+
+    rows = []
+    for code, name in sorted(CLUBS.values()):
+        color, color2 = COLORS.get(code, ("#6B7280", "#FFFFFF"))
+        rows.append(
+            {
+                "team": code,
+                "name": name,
+                "nickname": name,
+                "color": color,
+                "color2": color2,
+                "logo": None,
+                "conference": "Premier League",
+                "division": "Premier League",
+            }
+        )
+    return pd.DataFrame(rows)

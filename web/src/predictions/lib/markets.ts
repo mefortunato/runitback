@@ -52,6 +52,7 @@ export function pickLabel(pick: Pick | null | undefined, home: Team, away: Team)
 	if (!pick) return '—';
 	if (pick === 'over') return 'Over';
 	if (pick === 'under') return 'Under';
+	if (pick === 'draw') return 'Draw';
 	return (pick === 'home' ? home : away).team;
 }
 

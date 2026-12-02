@@ -201,6 +201,7 @@ jobs:
           sports="nfl,nba,cfb"
           if [ -f webdata/wcbb/meta.json ]; then sports="$sports,wcbb"; fi
           if [ -f webdata/cbb/meta.json ]; then sports="$sports,cbb"; fi
+          if [ -f webdata/epl/meta.json ]; then sports="$sports,epl"; fi
           runitback-wager web export --data_dir webdata --output_dir out --sports "[$sports]" \
             --refresh true --require_refresh false --odds "$odds" \
             --odds_history previous --challenge_from previous \
