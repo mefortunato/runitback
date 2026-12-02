@@ -325,7 +325,8 @@ def build_games(
     games.loc[upcoming, ["home_score", "away_score"]] = np.nan
     games["game_date"], games["day"], games["week"] = espn.day_numbers(games)
     games["postseason"] = games["game_type"].ne("regular").astype(int)
-    games = espn.join_lines(games, lines)
+    # keyed by the league's ids: the lines carry the ESPN home team's id
+    games = espn.join_lines(games, lines, espn_keyed=False)
     games = games.rename(columns={"spread_line": "run_line"})
     for side in ("home", "away"):
         games = games.rename(columns={f"{side}_spread_odds": f"{side}_run_line_odds"})
@@ -385,9 +386,10 @@ def espn_keys(events: pd.DataFrame) -> dict[str, str]:
 
 def espn_ids(
     games: pd.DataFrame, season: int, final: bool, cache: espn.Cache
-) -> pd.Series:
+) -> tuple[pd.Series, pd.DataFrame]:
     """ESPN's id of each of a season's games (``schedule_frame`` rows), from
-    its monthly scoreboards (finished seasons' cached)."""
+    its monthly scoreboards (finished seasons' cached), and those
+    scoreboards' events (:func:`espn.events_frame`)."""
     events = pd.concat(
         [
             espn.events_frame(
@@ -406,7 +408,7 @@ def espn_ids(
     )
     local = games["start"].dt.tz_convert("America/New_York")
     frame = games.assign(game_date=local.dt.strftime("%Y-%m-%d"))
-    return espn.match_events(frame, events, espn_keys(events))
+    return espn.match_events(frame, events, espn_keys(events)), events
 
 
 def fetch_season(
@@ -469,7 +471,7 @@ def fetch_season(
 
     lines = {}
     if season >= FIRST_LINES_SEASON and len(games):
-        games["espn_id"] = espn_ids(games, season, final, cache)
+        games["espn_id"], events = espn_ids(games, season, final, cache)
         games = games.dropna(subset=["espn_id"])
         finished, soon = espn.lines_to_fetch(games, today, lines_days)
         to_espn = dict(zip(games["game_id"], games["espn_id"]))
@@ -480,7 +482,7 @@ def fetch_season(
             cache,
             lambda g: espn.fetch_odds("baseball", "mlb", g),
         )
-        lines = {g: by_espn[e] for g, e in to_espn.items() if e in by_espn}
+        lines = espn.event_lines(to_espn, by_espn, events)
     return schedule, logs, people, lines
 
 

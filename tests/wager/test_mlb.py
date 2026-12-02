@@ -190,3 +190,26 @@ def test_innings_and_seasons():
     assert mlb.innings("5.2") == pytest.approx(5 + 2 / 3)
     assert mlb.season_of(datetime.date(2025, 10, 30)) == 2025
     assert not mlb.season_complete(2025, TODAY) and mlb.season_complete(2024, TODAY)
+
+
+def test_lines_are_compared_with_espn_ids_not_mlb_ids():
+    """MLB keys the Yankees 147, ESPN 10: odds naming ESPN's Yankees home
+    stay the Yankees' lines; naming ESPN's Red Sox (2) home, they flip."""
+    games = mlb.schedule_frame(SCHEDULE, mlb.team_keys(TEAMS))
+    events = espn.events_frame(
+        [
+            {"id": "e1", "date": "2025-04-02T17:05Z",
+             "competitions": [{"competitors": [
+                 {"homeAway": "home", "team": {"abbreviation": "NYY", "id": "10"}},
+                 {"homeAway": "away", "team": {"abbreviation": "BOS", "id": "2"}}]}]},
+        ]
+    )  # fmt: skip
+    matched = espn.match_events(games, events, mlb.espn_keys(events))
+    to_espn = {g: e for g, e in zip(games.game_id, matched) if pd.notna(e)}
+    assert to_espn == {"3": "e1"}
+    for odds_home, yankees_ml, yankees_rl in ((10, -140, 1.5), (2, 120, -1.5)):
+        odds = {**LINES["3"], "home_team_id": odds_home}
+        lines = espn.event_lines(to_espn, {"e1": odds}, events)
+        built = mlb.build_games([SCHEDULE], LOGS, PEOPLE, TEAMS, lines, today=TODAY)
+        yankees = row(built, 3, "NYY")
+        assert (yankees.moneyline, yankees.run_line) == (yankees_ml, yankees_rl)
