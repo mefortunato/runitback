@@ -42,3 +42,16 @@ export function sportPages(info: {
       ? [{ key: "challenge" as const, label: "Beat the model", to: links.challenge(s) }] : []),
   ];
 }
+
+/** Where a sport tab in the header leads from the page at `path`: the same page (Recent,
+ * Rankings, the generator, ...) in sport `sport` when it has one, else that sport's front page.
+ * A game maps to the front page, and a season or date is dropped (it's the old sport's). `info` is
+ * the sport's predictions export (undefined: none); `generator` whether it has a generator. */
+export function sportTabLink(
+  path: string, sport: string, info: Parameters<typeof sportPages>[0] | undefined, generator: boolean,
+): string {
+  const page = path.split("/").filter(Boolean)[1];
+  if (page === "generator") return generator ? links.generator(sport) : links.upcoming(sport);
+  const match = info && page && sportPages(info).find((p) => p.key !== "upcoming" && p.to === `/${sport}/${page}`);
+  return match ? match.to : links.upcoming(sport);
+}

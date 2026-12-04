@@ -1,8 +1,9 @@
 """Command-line interface: runitback serve, runitback <nfl|nba> download | preprocess | train |
 evaluate | calibrate | simulate | serve, runitback mlb download | process | lineups | player-values |
 probables, runitback nhl download | events | lineups, runitback epl download, runitback cfb download | preprocess | train |
-foundation | players | player-values, and runitback college download | players | lineups | cbbd |
-player-values | pbp-download | pbp-preprocess | foundation."""
+foundation | players | player-values, runitback college download | players | lineups | cbbd |
+player-values | pbp-download | pbp-preprocess | foundation, and runitback wnba download | preprocess |
+foundation | players | lineups | player-values."""
 from __future__ import annotations
 
 import csv
@@ -34,12 +35,15 @@ app.add_typer(epl, name="epl")
 app.add_typer(cfb, name="cfb")
 college = typer.Typer(add_completion=False, help="College basketball (cbb / wcbb): player values and rotations")
 app.add_typer(college, name="college")
+wnba = typer.Typer(add_completion=False, help="WNBA: play-by-play, the WNBA rules engine and its generator folds")
+app.add_typer(wnba, name="wnba")
 DATA = data_dir()
 RUNS = runs_dir()
 DEFAULT_CKPT = default_checkpoint()
 NBA_DATA = nba_paths.data_dir()
 NBA_RUNS = nba_paths.runs_dir()
 NBA_CKPT = nba_paths.default_checkpoint()
+WNBA_DATA = nba_paths.wnba_data_dir()
 NHL_DATA = nhl_paths.data_dir()
 EPL_DATA = epl_paths.data_dir()
 CFB_DATA = cfb_paths.data_dir()
@@ -616,15 +620,22 @@ def nhl_events(start: int = 2011, end: int = 2027,
 
 @nhl.command("lineups")
 def nhl_lineups(start: int = typer.Option(0, help="first season (0 = every events_<season>.parquet)"),
-                end: int = 2027):
+                end: int = 2027,
+                live: bool = typer.Option(False, help="also project the schedule's upcoming games from each "
+                                                      "team's last game: projected_lineups_upcoming.parquet"),
+                today: str = typer.Option(None, help="--live: the first date (YYYY-MM-DD; default today, US "
+                                                     "Eastern)"),
+                days: int = typer.Option(2, help="--live: today and the next DAYS - 1 days")):
     """Each game's projected lines and goalie from the team's previous game
     (data/nhl/processed/projected_lineups.parquet, plus played_lineups.parquet). Goalie rows carry
     both (a) the previous starter (`goalie_prev`) and (b) the actual starter, known at puck drop
-    (`goalie_actual`). Prints the check against the games as played."""
+    (`goalie_actual`). Prints the check against the games as played. With --live, also the upcoming
+    games (the schedule from `runitback nhl download`, which re-downloads the latest season's)."""
     from .nhl.data.lineups import build_lineups
     _log()
     seasons = range(start, end + 1) if start else None
-    typer.echo(json.dumps(build_lineups(NHL_DATA / "processed", seasons), indent=1, default=str))
+    typer.echo(json.dumps(build_lineups(NHL_DATA / "processed", seasons, live=live, today=today, days=days),
+                          indent=1, default=str))
 
 
 @nhl.command("player-values")
@@ -632,7 +643,13 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
                       start: int = typer.Option(2011, help="first season of segments"), end: int = 2027,
                       first_season: int = typer.Option(2013, help="first season with pv.parquet rows"),
                       jobs: int = 0, rebuild: bool = typer.Option(False, help="rebuild segments.parquet and "
-                                                                               "shots.parquet")):
+                                                                               "shots.parquet"),
+                      upcoming: Path = typer.Option(None, help="projected lineups of the upcoming games (`runitback "
+                                                    "nhl lineups --live`'s projected_lineups_upcoming.parquet): "
+                                                    "their rows are added to pv.parquet"),
+                      reuse: Path = typer.Option(None, help="an earlier output directory: its final weekly fits "
+                                                 "(fits.parquet, goalie_fits.parquet) are reused and only the "
+                                                 "other weeks fit. Same settings and seasons only")):
     """Weekly expected-goals adjusted plus-minus per shift segment, goalies' goals saved above expected,
     and each team-game's lineup values from H3's projected lineups (pv.parquet with the previous
     starter, pv_actual.parquet with the actual one; fits.parquet, goalie_fits.parquet, usage.json,
@@ -658,15 +675,22 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
     if proj is None:
         typer.echo(f"{proj_path} missing (`runitback nhl lineups`): previous-game lineups rebuilt from the segments")
     lineups = pv.from_projected(proj, "prev") if proj is not None else None
-    gv = pv.game_table(seg, shots, games, players, first_season, jobs or os.cpu_count() or 1, lineups=lineups)
+    up = pd.read_parquet(upcoming) if upcoming and upcoming.exists() else None
+    prior = None
+    if reuse and (reuse / "fits.parquet").exists() and (reuse / "goalie_fits.parquet").exists():
+        prior = tuple(pd.read_parquet(reuse / f) for f in ("fits.parquet", "goalie_fits.parquet"))
+        if not all("final" in d for d in prior):
+            typer.echo(f"{reuse}: fits without the `final` column (an older build): not reused")
+            prior = None
+    gv = pv.game_table(seg, shots, games, players, first_season, jobs or os.cpu_count() or 1, lineups=lineups,
+                       upcoming=up, reuse=prior)
     gv.pv = pv.to_wager_teams(gv.pv)
     pv.write_game_table(gv, out, players)
     if proj is not None:   # (b) the actual starter, known at puck drop (H3's documented leak)
         act = pv.game_table(seg, shots, games, players, first_season, lineups=pv.from_projected(proj, "actual"),
                             fitted=gv)
         pv.to_wager_teams(act.pv).to_parquet(out / "pv_actual.parquet", index=False)
-    n_up = 0 if gv.lineups is None else gv.lineups.game_id.nunique()
-    typer.echo(f"{len(gv.pv)} team-games ({n_up} upcoming games), {len(gv.fits)} weekly fits -> {out}")
+    typer.echo(f"{len(gv.pv)} team-games ({gv.upcoming} upcoming), {len(gv.fits)} weekly fits -> {out}")
 
 
 def _write_result(res, out: Path | None, scores: bool) -> None:
@@ -1113,6 +1137,122 @@ def college_foundation(gender: str = GENDER_OPT,
     data = _college_dir(lg.name) / "processed"
     root = root or Path(f"foundation/{lg.name}")
     gen = BasketballGenerator(lg, epochs=epochs) if epochs else GENERATORS[lg.name]
+    if existing:
+        season = existing_folds(root)
+        train = False
+    elif not season:
+        season = default_seasons(gen, data)
+    for s, what in prepare(root, data, season, train=train, threads=threads or None, gen=gen).items():
+        typer.echo(f"fold{s}: {what}")
+
+
+# ---------------------------------------------------------------- WNBA (W1)
+
+@wnba.command("download")
+def wnba_download(start: int = typer.Option(2006, help="first season (calendar year; ESPN's play-by-play starts in 2006)"),
+                  end: int = 2027, force: bool = False):
+    """Download ESPN WNBA play-by-play (sportsdataverse releases) to data/wnba/raw."""
+    from .nba.data.wnba import download_season
+    _log()
+    for s in range(start, end + 1):
+        got = download_season(s, WNBA_DATA / "raw", force)
+        typer.echo(f"{s}: {got or 'not published'}")
+
+
+@wnba.command("players")
+def wnba_players(start: int = 2006, end: int = 2027,
+                 download: bool = typer.Option(True, help="first download the ESPN player box scores")):
+    """On-court fives for every event, plus player_games and players tables (data/wnba/processed), as
+    `runitback nba players`; needs `runitback wnba download` (the play-by-play) first."""
+    from .nba.data.players import WNBA_PLAYERS, build_players, download_box
+    _log()
+    if download:
+        for s in range(start, end + 1):
+            download_box(s, WNBA_DATA / "raw", league=WNBA_PLAYERS)
+    summary = build_players(list(range(start, end + 1)), WNBA_DATA / "raw", WNBA_DATA / "processed", WNBA_PLAYERS)
+    typer.echo(json.dumps(summary, indent=1))
+
+
+@wnba.command("lineups")
+def wnba_lineups(roster: bool = typer.Option(True, help="candidates are the game's box-score roster (else the "
+                                                          "team's last 5 games' rotation, injury DNPs removed only)"),
+                 live: bool = typer.Option(False, help="also project ESPN's upcoming WNBA games (rosters, /injuries, "
+                                                       "posted starters)")):
+    """Projected pre-game lineups for every game in player_games.parquet (as `runitback nba lineups`, with the
+    WNBA's 200 team minutes): data/wnba/processed/projected_lineups.parquet (and, with --live,
+    projected_lineups_upcoming.parquet); prints the check vs actual."""
+    from .nba.data.lineups import build_lineups
+    from .nba.data.players import WNBA_PLAYERS
+    _log()
+    typer.echo(json.dumps(build_lineups(WNBA_DATA / "processed", roster=roster, live=live, league=WNBA_PLAYERS),
+                          indent=1))
+
+
+@wnba.command("player-values")
+def wnba_player_values(out: Path = typer.Option(Path("player_values/wnba"), help="output directory"),
+                       start: int = typer.Option(2006, help="first season of possessions"), end: int = 2027,
+                       first_season: int = typer.Option(0, help="first season with pv.parquet rows (0: the "
+                                                                "WNBA settings', runitback.nba.player_values)"),
+                       jobs: int = 0, rebuild: bool = typer.Option(False, help="rebuild possessions.parquet"),
+                       lineups: Path = typer.Option(None, help="projected lineups to sum (`runitback wnba lineups`' "
+                                                    "projected_lineups.parquet); default the previous game's rotation"),
+                       upcoming: Path = typer.Option(None, help="projected lineups of the upcoming games (`runitback "
+                                                     "wnba lineups --live`' projected_lineups_upcoming.parquet): their "
+                                                     "pv.parquet rows and the lineup editor's lineups.parquet")):
+    """Weekly possession-level adjusted plus-minus with the WNBA's settings (WNBA_VALUES) and each team-game's
+    lineup values (pv.parquet, slots.json, values_latest.csv), keyed as runitback.wager.wnba keys teams.
+    Needs `runitback wnba players` first (and `runitback wnba lineups` for --lineups)."""
+    import os
+
+    import pandas as pd
+
+    from .nba import player_values as pv
+    _log()
+    cfg = pv.WNBA_VALUES
+    proc, raw = WNBA_DATA / "processed", WNBA_DATA / "raw"
+    seasons = list(range(start, end + 1))
+    path = proc / "possessions.parquet"
+    poss = (pv.build_possessions(seasons, raw, proc, teams=cfg.teams) if rebuild or not path.exists()
+            else pd.read_parquet(path))
+    poss = poss[poss.season.isin(seasons)]
+    poss, pg = pv.franchise_only(poss, pd.read_parquet(proc / "player_games.parquet"), cfg.teams)
+    players = pd.read_parquet(proc / "players.parquet")
+    proj = pv.projected_rotation(pd.read_parquet(lineups)) if lineups else None
+    up = pd.read_parquet(upcoming) if upcoming and upcoming.exists() else None
+    gv = pv.game_table(poss, pg, players, first_season or cfg.first_season, jobs or os.cpu_count() or 1,
+                       lineups=proj, cfg=cfg.config(), upcoming=up)
+    pv.write_game_table(gv, out, players)   # player_games' teams are already the wager model's keys
+    n_up = 0 if gv.lineups is None else gv.lineups.game_id.nunique()
+    typer.echo(f"{len(gv.pv)} team-games ({n_up} upcoming games), {len(gv.fits)} weekly fits -> {out}")
+
+
+@wnba.command("preprocess")
+def wnba_preprocess(start: int = 2006, end: int = 2027,
+                    jobs: int = typer.Option(1, help="seasons to process in parallel")):
+    """Play-by-play to engine events (data/wnba/processed: games, plays, ratings) and the engine's replay
+    agreement against the real games (replay.json)."""
+    from .nba.data.wnba import preprocess
+    _log()
+    stats = preprocess(list(range(start, end + 1)), WNBA_DATA / "raw", WNBA_DATA / "processed", jobs=jobs)
+    typer.echo(json.dumps(stats, indent=1))
+
+
+@wnba.command("foundation")
+def wnba_foundation(root: Path = typer.Option(Path("foundation/wnba"), help="fold directory"),
+                    season: list[int] = typer.Option(None, help="fold (test season, a calendar year); repeat for "
+                                                                "several. Default: the last 5 complete and the current"),
+                    train: bool = typer.Option(True, help="train a fold that has no model"),
+                    existing: bool = typer.Option(False, help="only add new games to the folds already in --root "
+                                                              "(no training)"),
+                    epochs: int = typer.Option(0, help="override the fold recipe's epochs (0 = the WNBA recipe's: "
+                                                       "runitback.nba.foundation.WNBA_EPOCHS)"),
+                    data: Path = WNBA_DATA / "processed", threads: int = 0):
+    """Foundation folds (pbp32) for the WNBA wager model: train missing ones, embed new games."""
+    from .core.foundation import default_seasons, existing_folds
+    from .nba.foundation import WNBA_GENERATOR, BasketballGenerator, prepare
+    from .nba.league import WNBA
+    _log()
+    gen = BasketballGenerator(WNBA, epochs=epochs) if epochs else WNBA_GENERATOR
     if existing:
         season = existing_folds(root)
         train = False

@@ -1,0 +1,292 @@
+# H6 (docs/multisport/PLAN.md): the NHL wager model on the player values (pvc: H2's skater xG plus-minus
+# and goalie GSAx on H3's projected lineups), walk-forward over 2022-2026 (experiments/nhl/wager.yaml),
+# as the NBA's N5 (nba-wager-experiment.yml), with each 4-seed ensemble's members trained in jobs of their
+# own (runitback.wager.web.split.arm_member / arm_season, as in wnba-wager-experiment.yml):
+#
+#   games (the wager model's games with lines) ─┐
+#   values (events, projected lineups, weekly values) ─┴─► arms (1 seed: config × season) ──────────────┐
+#                                                     └─► members (config × season × member) ─► assemble ─┴─► report
+#                                                                                  └─► swap (2026)
+#
+# Every input is rebuilt from the public sources in the run: the games, box scores and lines from the NHL
+# stats API and ESPN (runitback-wager nhl download, about 9,000 odds requests); the play-by-play
+# (sportsdataverse's nhl_pbp_full), schedules, players and shift charts for the gaps, then H1's events, H3's
+# projected lineups and H2's weekly values (about 3 hours: the fits run one at a time). H5 (the NHL generator) is not merged, so there
+# are no foundation folds and no pbp32 arms. The report scores every arm against prod (1 seed) and the
+# 4-seed ensembles against each other, on all games and on the games where the projected lineup moved, and
+# adds the swap test (one forward, one defenseman or the starting goalie changed); it is uploaded as the
+# nhl-wager-results artifact. Nothing is committed.
+#
+# Runs when this file or experiments/nhl/wager.yaml changes on a claude/ branch, or by hand.
+name: NHL wager experiment
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - .github/workflows/nhl-wager-experiment.yml
+      - experiments/nhl/wager.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nhl-wager-experiment-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  games:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[wager]"
+      - name: Games, box scores and lines (NHL stats API, ESPN)
+        run: |
+          set -o pipefail
+          runitback-wager nhl download --output_file data/nhl/raw.csv --cache_dir data/nhl/nhl_cache 2>&1 | tee download.log
+          if grep -q "odds API returned 403" download.log; then
+            echo "::error::ESPN refused odds requests: the games table would miss lines"; exit 1
+          fi
+          runitback-wager nhl process --games data/nhl/raw.csv --output_file data/nhl/games.csv
+          python -c "import pandas as pd; g = pd.read_csv('data/nhl/games.csv', low_memory=False); \
+            print(g.groupby('season').agg(rows=('team', 'size'), lines=('moneyline', 'count')).to_string())"
+      - uses: actions/upload-artifact@v4
+        with: { name: nhl-games, path: data/nhl/games.csv, if-no-files-found: error, retention-days: 7 }
+
+  values:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[data,wager]"
+      - name: Play-by-play, events, projected lineups, weekly values
+        run: |
+          runitback nhl download --start 2011 --end 2027
+          runitback nhl events --start 2011 --end 2027
+          runitback nhl lineups
+          # 1 job: a weekly-fit process peaks at about 7.3 GB (the 12.8M segment rows), so two run a 16 GB
+          # runner out of memory. About 18 s a week: 2.5 hours for the 492 weeks
+          runitback nhl player-values --start 2011 --end 2027 --jobs 1 --out player_values/nhl
+          python - <<'PY'
+          import pandas as pd
+          for f in ("pv", "pv_actual"):
+              pv = pd.read_parquet(f"player_values/nhl/{f}.parquet")
+              print(f, len(pv), "team-games;", pv.game_id.nunique(), "games")
+              print(pv.describe().T[["mean", "std", "min", "max"]].round(3).to_string())
+          PY
+          mkdir -p swapdata
+          cp data/nhl/processed/{projected_lineups,played_lineups,players}.parquet swapdata/
+      - uses: actions/upload-artifact@v4
+        with: { name: nhl-playervalues, path: player_values/nhl, retention-days: 30 }
+      - uses: actions/upload-artifact@v4
+        with: { name: nhl-swapdata, path: swapdata, retention-days: 7 }
+
+  # the single-seed arms: one job per (config, season)
+  arms:
+    needs: [games, values]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [prod, prod_pvc]
+        season: [2022, 2023, 2024, 2025, 2026]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[wager]"
+      - uses: actions/download-artifact@v4
+        with: { name: nhl-games, path: data/nhl }
+      - uses: actions/download-artifact@v4
+        with: { name: nhl-playervalues, path: player_values/nhl }
+      - name: Backtest ${{ matrix.config }} on ${{ matrix.season }}
+        run: |
+          python scripts/wager_arm.py ${{ matrix.config }} ${{ matrix.season }} --sport nhl \
+            --experiment experiments/nhl/wager.yaml --output-dir runs/wager --threads $(nproc)
+          mkdir -p out/${{ matrix.config }}
+          cp runs/wager/${{ matrix.config }}/${{ matrix.season }}.csv out/${{ matrix.config }}/
+      - uses: actions/upload-artifact@v4
+        with: { name: "arm-${{ matrix.config }}-${{ matrix.season }}", path: out, retention-days: 30 }
+
+  # the 4-seed ensembles: one job per (config, season, member), each training one seed of the cell's fit
+  members:
+    needs: [games, values]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [prod_pvc_e4, prod_e4, prod_pvc_actual_e4]
+        season: [2022, 2023, 2024, 2025, 2026]
+        member: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[wager]"
+      - uses: actions/download-artifact@v4
+        with: { name: nhl-games, path: data/nhl }
+      - uses: actions/download-artifact@v4
+        with: { name: nhl-playervalues, path: player_values/nhl }
+      - name: Train member ${{ matrix.member }} of ${{ matrix.config }} for ${{ matrix.season }}
+        run: |
+          n=$(python scripts/wager_arm.py ${{ matrix.config }} ${{ matrix.season }} --sport nhl \
+            --experiment experiments/nhl/wager.yaml --size | tail -1)
+          [ "$n" = 4 ] || { echo "::error::${{ matrix.config }} has $n members, the matrix trains 4"; exit 1; }
+          python scripts/wager_arm.py ${{ matrix.config }} ${{ matrix.season }} --sport nhl \
+            --experiment experiments/nhl/wager.yaml --member ${{ matrix.member }} --members-dir members \
+            --threads $(nproc)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: "members-${{ matrix.config }}-${{ matrix.season }}-${{ matrix.member }}"
+          path: members/member${{ matrix.member }}.ckpt
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    needs: [games, values, members]
+    if: ${{ !cancelled() && needs.values.result == 'success' && needs.games.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [prod_pvc_e4, prod_e4, prod_pvc_actual_e4]
+        season: [2022, 2023, 2024, 2025, 2026]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[wager]"
+      - uses: actions/download-artifact@v4
+        with: { name: nhl-games, path: data/nhl }
+      - uses: actions/download-artifact@v4
+        with: { name: nhl-playervalues, path: player_values/nhl }
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "members-${{ matrix.config }}-${{ matrix.season }}-*"
+          path: members
+          merge-multiple: true
+      - name: Assemble ${{ matrix.config }} for ${{ matrix.season }} and backtest the season
+        run: |
+          ls -la members
+          python scripts/wager_arm.py ${{ matrix.config }} ${{ matrix.season }} --sport nhl \
+            --experiment experiments/nhl/wager.yaml --members members --output-dir runs/wager --threads $(nproc)
+          mkdir -p out/${{ matrix.config }}
+          cp runs/wager/${{ matrix.config }}/${{ matrix.season }}.csv out/${{ matrix.config }}/
+      - uses: actions/upload-artifact@v4
+        with: { name: "arm-${{ matrix.config }}-${{ matrix.season }}", path: out, retention-days: 30 }
+
+  swap:
+    needs: [games, values, members]
+    if: ${{ !cancelled() && needs.values.result == 'success' && needs.games.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[wager]"
+      - uses: actions/download-artifact@v4
+        with: { name: nhl-games, path: data/nhl }
+      - uses: actions/download-artifact@v4
+        with: { name: nhl-playervalues, path: player_values/nhl }
+      - uses: actions/download-artifact@v4
+        with: { name: nhl-swapdata, path: data/nhl/processed }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "members-prod_pvc_e4-2026-*", path: members, merge-multiple: true }
+      - name: Swap test (2026, prod_pvc_e4 fit on the seasons before)
+        run: |
+          mkdir -p out
+          python scripts/nhl_lineup_swap.py --season 2026 --config prod_pvc_e4 --members members \
+            --out out/swap_2026.csv --threads $(nproc)
+          cat out/swap_2026.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: nhl-swap, path: out, retention-days: 30 }
+
+  report:
+    needs: [games, values, arms, assemble, swap]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - name: Install
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[wager]"
+      - uses: actions/download-artifact@v4
+        with: { name: nhl-games, path: data/nhl }
+      - uses: actions/download-artifact@v4
+        with: { name: nhl-playervalues, path: player_values/nhl }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "arm-*", path: experiments/nhl/wager, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: nhl-swap, path: experiments/nhl/wager/swap }
+      - name: Score
+        run: |
+          R=experiments/nhl/wager
+          S="2022, 2023, 2024, 2025, 2026"
+          ls $R
+          # single seeds against prod
+          O=$R/single; mkdir -p $O
+          for c in prod prod_pvc; do [ -d $R/$c ] && cp -r $R/$c $O/; done
+          # the 4-seed ensembles against each other
+          E=$R/e4; mkdir -p $E
+          for c in prod_e4 prod_pvc_e4 prod_pvc_actual_e4; do [ -d $R/$c ] && cp -r $R/$c $E/; done
+          python - <<PY
+          import pathlib
+          from runitback.wager.experiments import ablate
+          seasons = [$S]
+          for d, base in (("$O", "prod"), ("$E", "prod_e4")):
+              have = {p.name: {} for p in sorted(pathlib.Path(d).iterdir())
+                      if p.is_dir() and all((p / f"{s}.csv").exists() for s in seasons)}
+              print(d, "complete:", list(have))
+              if base in have:
+                  ablate("data/nhl/games.csv", "nhl", {base: {}} | have, seasons, d, base, 1, 1)
+          PY
+          python scripts/foundation_report.py $O --baseline prod --out $O/report.md
+          python scripts/foundation_report.py $E --baseline prod_e4 --out $E/report.md
+          python scripts/lineup_report.py $E --baseline prod_e4 --pv player_values/nhl/pv.parquet --sport nhl \
+            --out $E/subsets.md
+          {
+            echo "## NHL wager experiment"
+            echo "### 1 seed vs prod"; cat $O/ablation.md; echo; cat $O/report.md; echo
+            echo "### 4 seeds vs prod_e4"; cat $E/ablation.md; echo; cat $E/report.md; echo
+            echo "### Lineup-moved subsets (vs prod_e4)"; cat $E/subsets.md; echo
+            echo "### Swap test"; cat $R/swap/swap_2026.md 2>/dev/null || echo "(no swap results)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: nhl-wager-results, path: experiments/nhl/wager, retention-days: 90 }

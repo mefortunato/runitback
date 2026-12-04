@@ -25,6 +25,7 @@ import concurrent.futures
 import io
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -186,9 +187,18 @@ def parse_odds(data: dict) -> dict:
     Each market comes from the most preferred book that has it, its prices
     from the same book. (In hockey and baseball the spread is the puck or
     run line, a handicap of 1.5 goals or runs priced like a moneyline.)
+
+    ``home_team_id`` is the ESPN id of the team the odds call home, where
+    they say: at a neutral site ESPN's live event can list the teams the
+    other way round from sportsdataverse's schedule, and :func:`join_lines`
+    flips such a game's lines to the schedule's home team.
     """
     books = _books(data.get("items") or [])
     out = {}
+    for item in books:
+        if (team_id := _team_id(item.get("homeTeamOdds"))) is not None:
+            out["home_team_id"] = team_id
+            break
     for item in books:
         spread = _number(item.get("spread"))
         if np.isfinite(spread):
@@ -222,6 +232,14 @@ def parse_odds(data: dict) -> dict:
             break
     return {k: (None if isinstance(v, float) and np.isnan(v) else v)
             for k, v in out.items()}  # fmt: skip
+
+
+def _team_id(side: dict | None) -> int | None:
+    """The ESPN team id of one side of an odds item (its ``team`` reference,
+    ``.../teams/238?lang=en``), or ``None``."""
+    ref = ((side or {}).get("team") or {}).get("$ref") or ""
+    match = re.search(r"/teams/(\d+)", ref)
+    return int(match.group(1)) if match else None
 
 
 def odds_refused() -> list[str]:
@@ -310,13 +328,40 @@ def lines_to_fetch(
     return list(games.loc[done, "game_id"]), list(games.loc[soon, "game_id"])
 
 
-def join_lines(games: pd.DataFrame, lines: dict[str, dict] | None) -> pd.DataFrame:
+def join_lines(
+    games: pd.DataFrame, lines: dict[str, dict] | None, espn_keyed: bool = True
+) -> pd.DataFrame:
     """One-row-per-game ``games`` (``game_id``) with each game's lines as
     ``spread_line``, ``total_line``, ``ou_over`` / ``ou_under`` and
     ``home_*`` / ``away_*`` moneylines and spread prices, ready for
-    :func:`invert`."""
+    :func:`invert`.
+
+    A game whose lines name the other team as home (``home_team_id``, see
+    :func:`parse_odds`) has them flipped: spread negated, the sides' prices
+    and moneylines swapped. The odds' home team is an ESPN id, so it is
+    compared with an ESPN id of the games table's home team: ``home_id``
+    where ``games`` is keyed by ESPN ids (``espn_keyed``, the default);
+    otherwise (the NHL and MLB, keyed by their leagues' own ids) the
+    ``espn_home_id`` of the lines (see :func:`event_lines`), and a game
+    whose lines have none is left as it is."""
     market = pd.DataFrame.from_dict(lines or {}, orient="index")
-    market = market.reindex(columns=LINE_COLUMNS).rename(
+    market = market.reindex(columns=[*LINE_COLUMNS, "home_team_id", "espn_home_id"])
+    if espn_keyed and "home_id" in games:
+        home = games.set_index("game_id")["home_id"].reindex(market.index)
+    else:
+        home = market["espn_home_id"]
+    home = pd.to_numeric(home, errors="coerce")
+    odds_home = pd.to_numeric(market["home_team_id"], errors="coerce")
+    swapped = odds_home.notna() & home.notna() & odds_home.ne(home)
+    if swapped.any():
+        logger.info("%d games' lines name the other team home: flipped",
+                    int(swapped.sum()))  # fmt: skip
+        market.loc[swapped, "spread_line"] = -market.loc[swapped, "spread_line"]
+        for a, b in (("spread_odds", "opp_spread_odds"),
+                     ("moneyline", "opp_moneyline")):  # fmt: skip
+            flipped = market.loc[swapped, [b, a]].to_numpy(copy=True)
+            market.loc[swapped, [a, b]] = flipped
+    market = market.drop(columns=["home_team_id", "espn_home_id"]).rename(
         columns={
             "moneyline": "home_moneyline",
             "opp_moneyline": "away_moneyline",
@@ -332,7 +377,8 @@ def join_lines(games: pd.DataFrame, lines: dict[str, dict] | None) -> pd.DataFra
 # --------------------------------------------------------------- scoreboard
 def month_events(sport: str, league: str, month: str) -> pd.DataFrame:
     """ESPN's games of one month (``"202501"``): ``espn_id``, ``start`` and
-    both teams' ESPN abbreviations (``home`` / ``away``)."""
+    both teams' ESPN abbreviations (``home`` / ``away``) and ESPN ids
+    (``home_id`` / ``away_id``)."""
     data = get_json(SITE.format(sport=sport, league=league) + "/scoreboard",
                     dates=month, limit=1000)  # fmt: skip
     return events_frame(data.get("events") or [])
@@ -342,20 +388,19 @@ def events_frame(events: list[dict]) -> pd.DataFrame:
     rows = []
     for event in events:
         competition = (event.get("competitions") or [{}])[0]
-        sides = {
-            c.get("homeAway"): (c.get("team") or {}).get("abbreviation")
-            for c in competition.get("competitors") or []
-        }
-        rows.append(
-            {
-                "espn_id": str(event["id"]),
-                "start": event.get("date"),
-                "home": sides.get("home"),
-                "away": sides.get("away"),
-            }
-        )
-    out = pd.DataFrame(rows, columns=["espn_id", "start", "home", "away"])
+        sides = {c.get("homeAway"): c.get("team") or {}
+                 for c in competition.get("competitors") or []}  # fmt: skip
+        row = {"espn_id": str(event["id"]), "start": event.get("date")}
+        for side in ("home", "away"):
+            team = sides.get(side) or {}
+            row[side] = team.get("abbreviation")
+            row[f"{side}_id"] = team.get("id")
+        rows.append(row)
+    columns = ["espn_id", "start", "home", "away", "home_id", "away_id"]
+    out = pd.DataFrame(rows, columns=columns)
     out["start"] = pd.to_datetime(out["start"], utc=True, errors="coerce")
+    for side in ("home", "away"):
+        out[f"{side}_id"] = pd.to_numeric(out[f"{side}_id"], errors="coerce")
     return out
 
 
@@ -385,6 +430,26 @@ def match_events(
     return pd.Series(matched["espn_id"].to_numpy(), index=order.index).reindex(
         games.index
     )
+
+
+def event_lines(
+    to_espn: dict[str, str], by_espn: dict[str, dict], events: pd.DataFrame
+) -> dict[str, dict]:
+    """Lines keyed by ESPN event id (:func:`season_lines`) -> keyed by the
+    games table's id (``to_espn``: game id -> ESPN id, from
+    :func:`match_events`), each with ``espn_home_id``: the ESPN id of the
+    matched event's home team, which :func:`match_events` made the games
+    table's home team. :func:`join_lines` (``espn_keyed=False``) compares the
+    odds' home team with it: ESPN ids with ESPN ids."""
+    home = events.drop_duplicates("espn_id").set_index("espn_id")["home_id"]
+    out = {}
+    for game, event in to_espn.items():
+        if event in by_espn:
+            team = home.get(event)
+            out[game] = by_espn[event] | {
+                "espn_home_id": None if pd.isna(team) else int(team)
+            }
+    return out
 
 
 # -------------------------------------------------------------------- teams

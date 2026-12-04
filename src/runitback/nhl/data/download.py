@@ -95,6 +95,9 @@ def fetch_json(url: str, retries: int = 4, pause: float = 0.2) -> dict:
     raise AssertionError  # unreachable
 
 
+PAGE = 100   # the stats API's page size (it ignores larger limits)
+
+
 def stats_url(endpoint: str, cayenne: str, **params) -> str:
     q = {"cayenneExp": cayenne, **params}
     return STATS_URL + endpoint + "?" + urllib.parse.urlencode(q)
@@ -130,8 +133,16 @@ def download_players(season: int, raw_dir: Path, force: bool = False, fetch=fetc
     rows = []
     for kind, name_col in (("skater", "skaterFullName"), ("goalie", "goalieFullName")):
         for game_type in GAME_TYPES:
-            data = fetch(stats_url(f"{kind}/summary", f"seasonId={season_code(season)} and gameTypeId={game_type}",
-                                   limit=-1, start=0))["data"]
+            # the API returns at most PAGE rows a request (limit=-1 included), with the full count in `total`
+            data, start = [], 0
+            while True:
+                resp = fetch(stats_url(f"{kind}/summary", f"seasonId={season_code(season)} and gameTypeId={game_type}",
+                                       limit=PAGE, start=start))
+                page = resp["data"]
+                data += page
+                start += len(page)
+                if not page or start >= int(resp.get("total") or 0):
+                    break
             for r in data:
                 rows.append(dict(player_id=int(r["playerId"]), name=r.get(name_col),
                                  position="G" if kind == "goalie" else r.get("positionCode"),

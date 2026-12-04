@@ -77,6 +77,8 @@ def main() -> None:
              "n = games in the subset.", ""]
     for market in ("moneyline", "spread", "total"):
         t = table[table.market == market]
+        if t.empty:  # a market the sport does not predict (no spread in the NHL)
+            continue
         subs = list(dict.fromkeys(t.subset))
         lines += [f"### {market}", "", "| config | " + " | ".join(
             f"{s} (n={int(t[t.subset == s].n.iloc[0])})" for s in subs) + " |",

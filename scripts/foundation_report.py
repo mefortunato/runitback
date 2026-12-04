@@ -41,26 +41,29 @@ def load(root: Path, configs: list[str] | None, all_games: bool = False) -> dict
 
 def outcomes(df: pd.DataFrame) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """market -> (outcome, decided)"""
-    return {
-        "moneyline": ((df.result > 0).astype(float).to_numpy(), (df.result != 0).to_numpy()),
-        "spread": ((df.result > df.market_margin).astype(float).to_numpy(),
-                   (df.result != df.market_margin).to_numpy() & df.market_margin.notna().to_numpy()),
-        "total": ((df.total > df.total_line).astype(float).to_numpy(),
-                  (df.total != df.total_line).to_numpy() & df.total_line.notna().to_numpy()),
-    }
+    out = {"moneyline": ((df.result > 0).astype(float).to_numpy(), (df.result != 0).to_numpy())}
+    if "market_margin" in df:
+        out["spread"] = ((df.result > df.market_margin).astype(float).to_numpy(),
+                         (df.result != df.market_margin).to_numpy() & df.market_margin.notna().to_numpy())
+    out["total"] = ((df.total > df.total_line).astype(float).to_numpy(),
+                    (df.total != df.total_line).to_numpy() & df.total_line.notna().to_numpy())
+    return out
 
 
 def report(results: dict[str, pd.DataFrame], baseline: str) -> pd.DataFrame:
+    # the markets every configuration predicts (no cover_prob for a sport with no spread head, e.g. the NHL)
+    markets = {m: c for m, c in MARKETS.items() if all(c[0] in df for df in results.values())}
+    need = {"moneyline": [], "spread": ["market_margin", "cover_prob"], "total": ["total_line", "over_prob"]}
     common = None
     for df in results.values():
-        ok = df.index[df.market_margin.notna() & df.total_line.notna() & df.cover_prob.notna() & df.over_prob.notna()]
+        ok = df.index[np.logical_and.reduce([df[c].notna() for m in markets for c in need[m]] + [np.ones(len(df), bool)])]
         common = ok if common is None else common.intersection(ok)
     base = results[baseline].loc[common]
     ys = outcomes(base)
     rows = []
     for name, df in results.items():
         df = df.loc[common]
-        for market, (col, mcol) in MARKETS.items():
+        for market, (col, mcol) in markets.items():
             y, decided = ys[market]
             p = np.clip(df[col].to_numpy(dtype=float), 1e-4, 1 - 1e-4)[decided]
             pb = np.clip(base[col].to_numpy(dtype=float), 1e-4, 1 - 1e-4)[decided]
