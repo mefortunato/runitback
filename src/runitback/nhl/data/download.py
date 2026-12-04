@@ -7,8 +7,10 @@
   repeats 2018-19, and no file holds 2014-15 (checked 2026-11-10). So every file is checked by its
   `season` column and the neighbouring file names are tried; a season no file holds is skipped
   with a warning.
-- **Schedule** (`api.nhle.com/stats/rest/en/game`): game dates and teams. The release has no
-  `game_date` column before 2022-23.
+- **Schedule** (`api-web.nhle.com/v1/schedule/<date>`, one week per call, walked from the season's
+  first day in `v1/standings-season`): game dates, teams, scores and state. The release has no
+  `game_date` column before 2022-23. (The stats API's `game` endpoint, used until 2026-12, answers
+  every request with 400 "Invalid filter" since 2026-12-03.)
 - **Players** (`api.nhle.com/stats/rest/en/{skater,goalie}/summary`): names and positions
   (C / L / R / D / G) of everyone who played that season. Goalie ids tell the goalie apart from
   the skaters in the shift charts.
@@ -35,10 +37,16 @@ log = logging.getLogger(__name__)
 RELEASE_URL = ("https://github.com/sportsdataverse/sportsdataverse-data/releases/download/"
                "nhl_pbp_full/play_by_play_{n}.parquet")
 STATS_URL = "https://api.nhle.com/stats/rest/en/"
+WEB_URL = "https://api-web.nhle.com/v1/"
 # release file name per season where it is not the season itself (checked 2026-11-10); others are
 # found by trying the neighbouring names
 RELEASE_FILE = {2016: 2015, 2017: 2016, 2018: 2017, 2019: 2018}
 GAME_TYPES = {2: "REG", 3: "POST"}
+# the web API's gameState as the stats API's gameStateId, which the schedule files keep (7 = final);
+# FINAL is a finished game not yet made official (OFF)
+GAME_STATES = {"FUT": 1, "PRE": 2, "LIVE": 3, "CRIT": 4, "FINAL": 7, "OFF": 7}
+SCHEDULE_COLUMNS = ["game_id", "season", "game_type", "game_date", "home_team_id", "away_team_id", "home",
+                    "away", "home_final", "away_final", "state"]
 SHIFT = 517  # shift-chart typeCode of a shift (505 is a goal)
 
 
@@ -103,23 +111,48 @@ def stats_url(endpoint: str, cayenne: str, **params) -> str:
     return STATS_URL + endpoint + "?" + urllib.parse.urlencode(q)
 
 
+def season_start(season: int, fetch=fetch_json) -> str | None:
+    """First day of `season`'s regular season (YYYY-MM-DD), or None if the NHL lists no such season."""
+    for x in fetch(WEB_URL + "standings-season")["seasons"]:
+        if str(x["id"]) == season_code(season):
+            return x["standingsStart"]
+    return None
+
+
+def schedule_games(season: int, fetch=fetch_json) -> list[dict]:
+    """Every game of `season` in the web API's weekly schedule, with its (US Eastern) date as `date`:
+    from the regular season's first week through the end of the playoffs."""
+    start = season_start(season, fetch)
+    if start is None:
+        log.warning("season %s: not in the NHL's season list; empty schedule", season)
+        return []
+    out, date, end, seen = [], start, None, set()
+    while date is not None and date not in seen and (end is None or date <= end):
+        seen.add(date)
+        week = fetch(WEB_URL + f"schedule/{date}")
+        end = end or week.get("playoffEndDate")
+        for day in week.get("gameWeek", []):
+            out += [{**g, "date": day["date"]} for g in day.get("games", [])]
+        date = week.get("nextStartDate")
+    return out
+
+
 def download_schedule(season: int, raw_dir: Path, force: bool = False, fetch=fetch_json) -> Path:
     """Regular-season and playoff games of `season` (games_<season>.parquet)."""
     raw_dir.mkdir(parents=True, exist_ok=True)
     path = raw_dir / f"games_{season}.parquet"
     if path.exists() and not force:
         return path
-    games = pd.DataFrame(fetch(stats_url("game", f"season={season_code(season)}"))["data"])
-    teams = pd.DataFrame(fetch(STATS_URL + "team")["data"]).set_index("id")["triCode"]
-    games = games[games["gameType"].isin(GAME_TYPES)]
-    out = pd.DataFrame({
-        "game_id": games["id"].astype("int64"), "season": season,
-        "game_type": games["gameType"].map(GAME_TYPES), "game_date": games["gameDate"].astype(str),
-        "home_team_id": games["homeTeamId"], "away_team_id": games["visitingTeamId"],
-        "home": games["homeTeamId"].map(teams), "away": games["visitingTeamId"].map(teams),
-        "home_final": games["homeScore"], "away_final": games["visitingScore"],
-        "state": games["gameStateId"],  # 7 = final
-    }).sort_values("game_id").reset_index(drop=True)
+    code = season_code(season)
+    rows = [dict(game_id=int(g["id"]), season=season, game_type=GAME_TYPES[g["gameType"]], game_date=g["date"],
+                 home_team_id=g["homeTeam"]["id"], away_team_id=g["awayTeam"]["id"],
+                 home=g["homeTeam"]["abbrev"], away=g["awayTeam"]["abbrev"],
+                 home_final=g["homeTeam"].get("score"), away_final=g["awayTeam"].get("score"),
+                 state=GAME_STATES.get(g["gameState"], 1))
+            for g in schedule_games(season, fetch)
+            if str(g["season"]) == code and g["gameType"] in GAME_TYPES]
+    out = pd.DataFrame(rows, columns=SCHEDULE_COLUMNS)
+    out = out.drop_duplicates("game_id", keep="last").sort_values("game_id").reset_index(drop=True)
     out.to_parquet(path)
     return path
 
