@@ -15,6 +15,35 @@ change leaves that sport's walk-forward results identical.
 from __future__ import annotations
 
 EQUIVALENT_CODE: dict[str, tuple[str, ...]] = {
+    # #121 (ESPN line orientation for the NHL and MLB): espn.py's join_lines flips only where the odds' home
+    # team is known and differs from the game's (the same games as before for ESPN-keyed tables: a line
+    # with no game was dropped by the merge either way), and events_frame / match_events / event_lines
+    # are used by the NHL and MLB alone. So the other sports' games tables, and so their backtests, are
+    # unchanged. Each maps to its code at b05ad80, the last Train predictions run (2026-12-02).
+    # nfl
+    "3e8b80d26be776020101e7b33fc62a7a8570af855ce663773e6ec76c60aff2e6": (
+        "c22561d1d057952ff7adc2346a520979b3afd2a3b0c8018f291c2821a06cb016",
+    ),
+    # cfb
+    "1c6e83efc64886c7d8bcc41fe0eea875fc3cfc647b96414533e0dbee526b662f": (
+        "a2cb672926fd469d28be52bfbfe3c09c4ce1a3ad32a2738573726c4b44e4ce04",
+    ),
+    # nba
+    "77645fa567210ba8ccf44bf38e2055eb6d0da3aeec6e517763cd73eb659e6f56": (
+        "d0ec336e3950ecf2ef5dba9c8ef2b9b7b28f9948f044aa080f9d77fd330a8885",
+    ),
+    # cbb
+    "380e0ded0c9200e147a97023f620c92f6144dc915db366041e508b9bb3565191": (
+        "2a94d610fc76f144ecddc4275ba29a4db6ce988ab4f126830707e5f15d5a09a0",
+    ),
+    # wcbb
+    "96102e8cc05b11eab8922b16917f6836903f6a53b13cfa3a090d89945f6910cb": (
+        "4d8e4e67f2480d89f64921ce2335256c56b18e8e5930aeeb426c9ef652d4fd82",
+    ),
+    # wnba
+    "1df56a58ccabd746ef77784f8cb3984a700b494b64231e6645321a7519073f81": (
+        "c0b91bb1b825ab43b290bf7604e24bbcb634ef245dcadec18429a2f09bcdd13f",
+    ),
     # W2: the WNBA's player-value lineup layout on its Sport (read only by a model with lineup
     # features, and by the lineup editor) and the RUNITBACK_WNBA_PLAYER_VALUES switch: without it the
     # WNBA model trains and predicts as before. The WNBA code before W2.

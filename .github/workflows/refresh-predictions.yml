@@ -15,7 +15,10 @@
 #
 # The NBA is exported from the same webdata: its player values (rotations from rosters and the
 # injury report) are rebuilt below, and the lineup editor and players page read them. The WNBA's
-# (W2) are rebuilt the same way, once Train has published the WNBA.
+# (W2) are rebuilt the same way, once Train has published the WNBA. So are the NHL's (H6), once Train has
+# published it: the play-by-play, events and lineups (with the upcoming games' projection) are rebuilt,
+# and the weekly fits Train kept (the `player-values-nhl` release) are reused, so only the weeks since
+# are fit.
 #
 # College football is exported from the same webdata: the folds' newly played games are embedded and
 # keyed for the wager model, and the quarterback values rebuilt (depth is not needed: the projected
@@ -65,6 +68,7 @@ env:
   RUNITBACK_NFL_PLAYER_VALUES: player_values/nfl
   RUNITBACK_NBA_PLAYER_VALUES: player_values/nba
   RUNITBACK_WNBA_PLAYER_VALUES: player_values/wnba
+  RUNITBACK_NHL_PLAYER_VALUES: player_values/nhl
   RUNITBACK_CFB_FOUNDATION: foundation/cfb
   RUNITBACK_CFB_PLAYER_VALUES: player_values/cfb
   RUNITBACK_WCBB_PLAYER_VALUES: player_values/wcbb
@@ -109,9 +113,9 @@ jobs:
           source scripts/ci/release.sh
           fetch_webdata "$WANT"
           echo "sha256=$(sha256sum webdata.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          # the sports Train has published (the WNBA, college football and basketball only once it has)
+          # the sports Train has published (the WNBA, the NHL, college football and basketball only once it has)
           sports=""
-          for s in nfl nba wnba cfb wcbb cbb; do
+          for s in nfl nba wnba nhl cfb wcbb cbb; do
             if [ -f "webdata/$s/meta.json" ]; then sports="${sports:+$sports,}$s"; fi
           done
           [ -n "$sports" ] || { echo "::error::webdata has no sport to export"; exit 1; }
@@ -201,6 +205,18 @@ jobs:
           runitback wnba player-values --start 2006 --end 2027 --out "$RUNITBACK_WNBA_PLAYER_VALUES" \
             --lineups data/wnba/processed/projected_lineups.parquet \
             --upcoming data/wnba/processed/projected_lineups_upcoming.parquet
+      - name: NHL player values (the latest games; upcoming games from each team's last lineup)
+        if: matrix.sport == 'nhl'
+        run: |
+          runitback nhl download --start 2011 --end 2027
+          runitback nhl events --start 2011 --end 2027
+          runitback nhl lineups --live
+          # Train's weekly fits: only the weeks since are fit (one at a time: a fit peaks at about 7 GB)
+          source scripts/ci/release.sh
+          fetch_asset player-values-nhl nhl-fits.tar.gz dl/nhl
+          mkdir -p dl/nhl/fits && tar -xzf dl/nhl/nhl-fits.tar.gz -C dl/nhl/fits
+          runitback nhl player-values --start 2011 --end 2027 --jobs 1 --out "$RUNITBACK_NHL_PLAYER_VALUES" \
+            --upcoming data/nhl/processed/projected_lineups_upcoming.parquet --reuse dl/nhl/fits
       - name: Women's college player values (rotations from rosters for upcoming games)
         if: matrix.sport == 'wcbb'
         run: |

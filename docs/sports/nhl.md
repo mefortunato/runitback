@@ -7,8 +7,9 @@ simulator yet.
 ```bash
 runitback nhl download --start 2011 --end 2027   # → data/nhl/raw/: play-by-play, schedule, players, gap shift charts
 runitback nhl events --start 2011 --end 2027     # → data/nhl/processed/{events_<season>,games,players}.parquet, prints coverage
-runitback nhl lineups                            # → data/nhl/processed/{played,projected}_lineups.parquet, prints the check vs actual
+runitback nhl lineups [--live]                   # → data/nhl/processed/{played,projected}_lineups.parquet (--live: + projected_lineups_upcoming.parquet), prints the check vs actual
 runitback nhl player-values --start 2011 --end 2027  # → data/nhl/processed/{segments,shots}.parquet; player_values/nhl/{pv,pv_actual,fits,goalie_fits}.parquet, usage.json, values_latest.csv
+                                                 #   (--upcoming <lineups>: + the upcoming games' rows; --reuse <dir>: refit only the non-final weeks)
 ```
 
 | Piece | File | What it does |
@@ -17,6 +18,13 @@ runitback nhl player-values --start 2011 --end 2027  # → data/nhl/processed/{s
 | Events | `src/runitback/nhl/data/events.py` | one row per event with the skaters (`home_1..6`, `away_1..6`) and goalies on ice, strength from the home side, `xg`; `CHANGE` rows attributed to games and sides; games with missing personnel rebuilt from the shift charts |
 | Lineups | `src/runitback/nhl/data/lineups.py` | each team-game as played (TOI, 5-on-5 lines and pairs, starting goalie) and its projected lineup from the previous game, with two starting-goalie options |
 | Player values | `src/runitback/nhl/player_values.py` | shift segments from the events; weekly, leak-free expected-goals adjusted plus-minus per 60 (offense and defense, F / D replacement levels) on the `runitback.core` fitter, plus goalies' goals saved above expected per shot; each team-game's `pv.parquet` row (`experiments/nhl/README.md`) |
+
+**In production** (H6, `experiments/nhl/README.md`): the predictions page's NHL model is `prod_pvc_e4`, the
+box-score model plus each group's (F / D offense and defense, the starting goalie) change in projected-lineup
+value, 4 seeds. Train predictions (`build-nhl`) and Refresh predictions rebuild the values from the public
+sources with `RUNITBACK_NHL_PLAYER_VALUES` set; the upcoming games' lineups are each team's last game with
+its starter in net (`lineups --live`). The `player-values-nhl` release keeps the weekly fits, so a rebuild fits
+only the weeks since (`--reuse`). There is no lineup editor or players page for the NHL yet.
 
 Coverage (share of play events with skaters on ice for both teams, after the shift-chart fallback):
 99.9–100% in every season from 2010-11. The fallback rebuilds 176 games of 2019-20 (every event but

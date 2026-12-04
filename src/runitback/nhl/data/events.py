@@ -166,6 +166,15 @@ def normalize(raw: pd.DataFrame, season: int, goalies: set[int] = frozenset()) -
     df = df[df["game_id"].notna()].copy()
     df["game_id"] = df["game_id"].astype("int64")
     df = df.sort_values(["game_id", "event_idx"], kind="stable").reset_index(drop=True)
+    # a game whose rows lack the score or the clock is left out whole (the release has one, 2013020971,
+    # with the score on 4 of its 316 rows): filling them in would invent the score the fits control for
+    needed = ["period", "period_seconds", "game_seconds", "home_score", "away_score"]
+    bad = df[needed].apply(pd.to_numeric, errors="coerce").isna().any(axis=1)
+    if bad.any():
+        drop = set(df.loc[bad, "game_id"])
+        log.warning("season %d: %d game(s) without the score or clock on every row left out: %s", season,
+                    len(drop), sorted(drop))
+        df = df[~df["game_id"].isin(drop)].reset_index(drop=True)
     col = lambda c: df[c] if c in df else pd.Series(np.nan, index=df.index)  # noqa: E731
     known = goalies | set(pd.unique(np.r_[_ids(col("home_goalie_id")), _ids(col("away_goalie_id")),
                                           _ids(col("event_goalie_id"))]))

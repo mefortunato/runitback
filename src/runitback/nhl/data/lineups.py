@@ -43,6 +43,10 @@ Outputs in the processed directory:
   the previous game), prev_game_id, rest_days, goalie_prev, goalie_actual` (both False on skater
   rows). Goalie rows are the union of (a) and (b): one row when they agree, two when they don't.
   `lineup(proj, goalie="prev" | "actual")` picks one.
+- `projected_lineups_upcoming.parquet` (`build_lineups(..., live=True)`, `runitback nhl lineups --live`): the
+  same projection for the schedule's games not yet played (today and the next days, the stats API's dates):
+  each team's last game in the events, its starter in net (`goalie_prev`; `goalie_actual` is False, since
+  the starter is not known yet). A team's games since the release's last one are not seen.
 - `played_lineups.parquet`: the same per team-game as played (`toi`, `ev_toi`, `line`, `slot`,
   `started` on goalie rows); the projection's source and the evaluation's truth.
 """
@@ -63,6 +67,7 @@ EVEN = "5v5"
 GOALIE_MODES = ("prev", "actual")
 BACK_TO_BACK = 1   # rest_days of the second night of a back-to-back
 USUAL_GAMES = 10   # evaluate's reference starter rule: most starts in the team's last USUAL_GAMES
+FINAL = 7          # the stats API's gameStateId of a final game
 
 PLAYED_COLUMNS = ["game_id", "season", "game_type", "game_date", "team", "side", "player_id", "group",
                   "toi", "ev_toi", "line", "slot", "started"]
@@ -222,6 +227,37 @@ def projected_lineups(played: pd.DataFrame) -> pd.DataFrame:
     return p[COLUMNS].reset_index(drop=True)
 
 
+def upcoming_lineups(played: pd.DataFrame, schedule: pd.DataFrame, today: str, days: int = 2) -> pd.DataFrame:
+    """The projected lineups (:data:`COLUMNS`) of `schedule`'s games that are not final (``state`` != 7) and
+    dated from `today` (``YYYY-MM-DD``) to `days` - 1 days after: each team's last game in `played` (its
+    skaters with their lines, slots and TOI, and its starting goalie, ``goalie_prev``). The game's own starter
+    is not known yet, so ``goalie_actual`` is False. Teams with no game in `played` are left out."""
+    start = pd.Timestamp(today[:10])
+    dates = pd.to_datetime(schedule.game_date.astype(str).str[:10])
+    up = schedule[schedule.state.ne(FINAL) & dates.ge(start) & dates.lt(start + pd.Timedelta(days=days))]
+    if up.empty:
+        return pd.DataFrame(columns=COLUMNS)
+    tg = pd.concat([up.assign(team=up[side], side=side) for side in ("home", "away")], ignore_index=True)
+    tg = tg[["game_id", "season", "game_type", "game_date", "team", "side"]]
+    tg["game_date"] = tg.game_date.astype(str).str[:10]
+    last = team_games(played).groupby("team").tail(1)[["team", "game_id", "game_date"]].rename(
+        columns={"game_id": "prev_game_id", "game_date": "prev_date"})
+    tg = tg.merge(last, on="team")
+    tg["rest_days"] = (pd.to_datetime(tg.game_date) - pd.to_datetime(tg.prev_date.astype(str).str[:10])).dt.days
+    prev = played.drop(columns=["season", "game_type", "game_date", "side"]).rename(
+        columns={"game_id": "prev_game_id", "toi": "prev_toi", "ev_toi": "prev_ev_toi"})
+    prev = prev[prev.group.ne("G") | prev.started]
+    p = tg.drop(columns="prev_date").merge(prev, on=["prev_game_id", "team"])
+    p["goalie_prev"] = p.group.eq("G")
+    p["goalie_actual"] = False
+    order = {"F": 0, "D": 1, "G": 2}
+    p = p.assign(_g=p.group.map(order)).sort_values(["game_date", "game_id", "side", "_g", "line", "slot"],
+                                                    kind="stable")
+    for c in ("line", "slot"):
+        p[c] = p[c].astype(np.int16)
+    return p[COLUMNS].reset_index(drop=True)
+
+
 def lineup(proj: pd.DataFrame, goalie: str = "prev") -> pd.DataFrame:
     """The projected skaters plus one goalie per team-game: (a) `goalie="prev"`, the previous game's
     starter, or (b) `"actual"`, the actual starter (known at puck drop: see the module docstring).
@@ -323,9 +359,13 @@ def evaluate(proj: pd.DataFrame, played: pd.DataFrame) -> pd.DataFrame:
 
 # ------------------------------------------------------------------------------------ build
 
-def build_lineups(processed: Path, seasons=None) -> dict:
+def build_lineups(processed: Path, seasons=None, live: bool = False, today: str | None = None,
+                  days: int = 2) -> dict:
     """Write `played_lineups.parquet` and `projected_lineups.parquet` from the events tables in
-    `processed` (every events_<season>.parquet, or `seasons`); returns `evaluate`'s summary."""
+    `processed` (every events_<season>.parquet, or `seasons`); returns `evaluate`'s summary. `live`: also
+    `projected_lineups_upcoming.parquet` (:func:`upcoming_lineups`) from the schedules in the raw directory
+    next to `processed` (``games_<season>.parquet`` of the latest season played and later), for `today`
+    (default: today, US Eastern) and the next `days` - 1 days."""
     games = pd.read_parquet(processed / "games.parquet")
     groups = pd.read_parquet(processed / "players.parquet").set_index("player_id").group
     paths = sorted(processed.glob("events_*.parquet"))
@@ -344,8 +384,23 @@ def build_lineups(processed: Path, seasons=None) -> dict:
     proj.to_parquet(processed / "projected_lineups.parquet", index=False)
     ev = evaluate(proj, played)
     log.info("projected lineups: %d rows\n%s", len(proj), ev.round(4).to_string())
-    return {int(s): {k: (round(float(v), 4) if pd.notna(v) else None) for k, v in r.items()}
-            for s, r in ev.iterrows()}
+    out = {int(s): {k: (round(float(v), 4) if pd.notna(v) else None) for k, v in r.items()}
+           for s, r in ev.iterrows()}
+    if live:
+        raw = processed.parent / "raw"
+        latest = int(played.season.max())
+        paths = [p for p in sorted(raw.glob("games_*.parquet")) if int(p.stem.split("_")[1]) >= latest]
+        schedule = pd.concat([pd.read_parquet(p) for p in paths], ignore_index=True)
+        if today is None:
+            import datetime
+            from zoneinfo import ZoneInfo
+            today = datetime.datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+        up = upcoming_lineups(played, schedule, today, days)
+        up.to_parquet(processed / "projected_lineups_upcoming.parquet", index=False)
+        log.info("upcoming: %d games from %s, %d rows", up.game_id.nunique(), today, len(up))
+        out["upcoming"] = {"from": today, "days": days, "games": int(up.game_id.nunique()),
+                           "team_games": int(up[["game_id", "team"]].drop_duplicates().shape[0])}
+    return out
 
 
 __all__ = [
@@ -357,5 +412,6 @@ __all__ = [
     "played_lineups",
     "projected_lineups",
     "team_games",
+    "upcoming_lineups",
     "usual_starter",
 ]

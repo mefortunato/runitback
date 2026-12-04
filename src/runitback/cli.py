@@ -576,15 +576,22 @@ def nhl_events(start: int = 2011, end: int = 2027,
 
 @nhl.command("lineups")
 def nhl_lineups(start: int = typer.Option(0, help="first season (0 = every events_<season>.parquet)"),
-                end: int = 2027):
+                end: int = 2027,
+                live: bool = typer.Option(False, help="also project the schedule's upcoming games from each "
+                                                      "team's last game: projected_lineups_upcoming.parquet"),
+                today: str = typer.Option(None, help="--live: the first date (YYYY-MM-DD; default today, US "
+                                                     "Eastern)"),
+                days: int = typer.Option(2, help="--live: today and the next DAYS - 1 days")):
     """Each game's projected lines and goalie from the team's previous game
     (data/nhl/processed/projected_lineups.parquet, plus played_lineups.parquet). Goalie rows carry
     both (a) the previous starter (`goalie_prev`) and (b) the actual starter, known at puck drop
-    (`goalie_actual`). Prints the check against the games as played."""
+    (`goalie_actual`). Prints the check against the games as played. With --live, also the upcoming
+    games (the schedule from `runitback nhl download`, which re-downloads the latest season's)."""
     from .nhl.data.lineups import build_lineups
     _log()
     seasons = range(start, end + 1) if start else None
-    typer.echo(json.dumps(build_lineups(NHL_DATA / "processed", seasons), indent=1, default=str))
+    typer.echo(json.dumps(build_lineups(NHL_DATA / "processed", seasons, live=live, today=today, days=days),
+                          indent=1, default=str))
 
 
 @nhl.command("player-values")
@@ -592,7 +599,13 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
                       start: int = typer.Option(2011, help="first season of segments"), end: int = 2027,
                       first_season: int = typer.Option(2013, help="first season with pv.parquet rows"),
                       jobs: int = 0, rebuild: bool = typer.Option(False, help="rebuild segments.parquet and "
-                                                                               "shots.parquet")):
+                                                                               "shots.parquet"),
+                      upcoming: Path = typer.Option(None, help="projected lineups of the upcoming games (`runitback "
+                                                    "nhl lineups --live`'s projected_lineups_upcoming.parquet): "
+                                                    "their rows are added to pv.parquet"),
+                      reuse: Path = typer.Option(None, help="an earlier output directory: its final weekly fits "
+                                                 "(fits.parquet, goalie_fits.parquet) are reused and only the "
+                                                 "other weeks fit. Same settings and seasons only")):
     """Weekly expected-goals adjusted plus-minus per shift segment, goalies' goals saved above expected,
     and each team-game's lineup values from H3's projected lineups (pv.parquet with the previous
     starter, pv_actual.parquet with the actual one; fits.parquet, goalie_fits.parquet, usage.json,
@@ -618,15 +631,22 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
     if proj is None:
         typer.echo(f"{proj_path} missing (`runitback nhl lineups`): previous-game lineups rebuilt from the segments")
     lineups = pv.from_projected(proj, "prev") if proj is not None else None
-    gv = pv.game_table(seg, shots, games, players, first_season, jobs or os.cpu_count() or 1, lineups=lineups)
+    up = pd.read_parquet(upcoming) if upcoming and upcoming.exists() else None
+    prior = None
+    if reuse and (reuse / "fits.parquet").exists() and (reuse / "goalie_fits.parquet").exists():
+        prior = tuple(pd.read_parquet(reuse / f) for f in ("fits.parquet", "goalie_fits.parquet"))
+        if not all("final" in d for d in prior):
+            typer.echo(f"{reuse}: fits without the `final` column (an older build): not reused")
+            prior = None
+    gv = pv.game_table(seg, shots, games, players, first_season, jobs or os.cpu_count() or 1, lineups=lineups,
+                       upcoming=up, reuse=prior)
     gv.pv = pv.to_wager_teams(gv.pv)
     pv.write_game_table(gv, out, players)
     if proj is not None:   # (b) the actual starter, known at puck drop (H3's documented leak)
         act = pv.game_table(seg, shots, games, players, first_season, lineups=pv.from_projected(proj, "actual"),
                             fitted=gv)
         pv.to_wager_teams(act.pv).to_parquet(out / "pv_actual.parquet", index=False)
-    n_up = 0 if gv.lineups is None else gv.lineups.game_id.nunique()
-    typer.echo(f"{len(gv.pv)} team-games ({n_up} upcoming games), {len(gv.fits)} weekly fits -> {out}")
+    typer.echo(f"{len(gv.pv)} team-games ({gv.upcoming} upcoming), {len(gv.fits)} weekly fits -> {out}")
 
 
 def _write_result(res, out: Path | None, scores: bool) -> None:
