@@ -1,13 +1,16 @@
 """NHL games and team box scores from the NHL's stats API, betting lines from
 ESPN.
 
-Every season is four requests to the NHL's own stats API
-(``api.nhle.com/stats/rest``): the schedule (``/game``, upcoming games
-included) and three per-game team reports (``/team/summary``,
-``/team/realtime``, ``/team/powerplay``: shots, hits, blocks, faceoffs,
-power plays, ...). The schedule is the source of truth for which games
-exist; past games that were never played (unneeded playoff games) are
-dropped.
+Every season's schedule (upcoming games included) comes from the NHL's web
+API (``api-web.nhle.com/v1/schedule/<date>``, one week a request, from the
+season's first day in ``/v1/standings-season`` through the playoffs), turned
+into the records of the stats API's ``/game`` endpoint, which answers every
+request with 400 "Invalid filter" since 2026-12-03 (older cached copies of it
+are still read). Three per-game team reports come from the stats API
+(``api.nhle.com/stats/rest``: ``/team/summary``, ``/team/realtime``,
+``/team/powerplay``: shots, hits, blocks, faceoffs, power plays, ...). The
+schedule is the source of truth for which games exist; past games that were
+never played (unneeded playoff games) are dropped.
 
 Betting lines come from ESPN's odds API, one request per game, from the
 2019-20 season on (see :mod:`runitback.wager.espn`). ESPN's game ids come from its
@@ -28,6 +31,7 @@ is the final score's margin.
 from __future__ import annotations
 
 import datetime
+import json
 import logging
 from pathlib import Path
 
@@ -39,12 +43,17 @@ from ... import espn
 logger = logging.getLogger(__name__)
 
 API = "https://api.nhle.com/stats/rest/en"
+WEB_API = "https://api-web.nhle.com/v1"
 
 # NHL game types kept: 1 preseason, 19 / 20 (4 Nations, All-Star) dropped.
 GAME_TYPES = {2: "regular", 3: "playoffs"}
 
 # gameStateId of finished games.
 FINAL_STATES = {6, 7}
+
+# The web API's gameState -> the stats API's gameStateId (FINAL: over, not yet
+# official; OFF: official).
+WEB_STATES = {"FUT": 1, "PRE": 2, "LIVE": 3, "CRIT": 4, "FINAL": 6, "OFF": 7}
 
 # Relocated franchises -> their current code.
 MOVES = {"ATL": "WPG", "PHX": "UTA", "ARI": "UTA"}
@@ -161,6 +170,34 @@ def schedule_frame(records: list[dict], codes: dict[int, str]) -> pd.DataFrame:
     games["game_date"] = games["gameDate"]
     games["neutral_site"] = False
     return games.dropna(subset=["home_team", "away_team"]).drop_duplicates("game_id")
+
+
+def web_records(weeks: list[dict]) -> list[dict]:
+    """The web API's weekly schedules -> the stats API's ``/game`` records
+    (what :func:`schedule_frame` reads), one per game id."""
+    out = {}
+    for week in weeks:
+        for day in week.get("gameWeek") or []:
+            for g in day.get("games") or []:
+                start = pd.Timestamp(g["startTimeUTC"]).tz_convert("America/New_York")
+                state = WEB_STATES.get(g.get("gameState"), 1)
+                # an unstarted game's periodDescriptor is a placeholder
+                period = (g.get("periodDescriptor") or {}).get("number") if state > 2 else None
+                home, away = g["homeTeam"], g["awayTeam"]
+                out[g["id"]] = {
+                    "id": g["id"],
+                    "season": str(g["season"]),
+                    "gameType": g["gameType"],
+                    "gameDate": day["date"],
+                    "easternStartTime": start.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "gameStateId": state,
+                    "period": period,
+                    "homeTeamId": home["id"],
+                    "visitingTeamId": away["id"],
+                    "homeScore": home.get("score"),
+                    "visitingScore": away.get("score"),
+                }
+    return list(out.values())
 
 
 def box_frame(reports: dict[str, list[dict]]) -> pd.DataFrame:
@@ -293,6 +330,30 @@ def espn_keys(events: pd.DataFrame) -> dict[str, str]:
     return out
 
 
+def fetch_schedule(season: int, final: bool, cache: espn.Cache) -> list[dict]:
+    """A season's ``/game`` records (:func:`web_records`); a finished
+    season's are cached (an older copy from the stats API is used first)."""
+    sid = season_id(season)
+    if final and cache is not None:
+        for name in (f"game_{season}.json", f"schedule_{season}.json"):
+            data = cache.read_bytes(name)
+            if data is not None:
+                return json.loads(data)["data"]
+    seasons = espn.get_json(f"{WEB_API}/standings-season")["seasons"]
+    start = next((s["standingsStart"] for s in seasons if str(s["id"]) == sid), None)
+    weeks, day, end, seen = [], start, None, set()
+    while day is not None and day not in seen and (end is None or day <= end):
+        seen.add(day)
+        week = espn.get_json(f"{WEB_API}/schedule/{day}")
+        weeks.append(week)
+        end = end or week.get("playoffEndDate")
+        day = week.get("nextStartDate")
+    records = [r for r in web_records(weeks) if r["season"] == sid]
+    if final and cache is not None and records:
+        cache.write_bytes(f"schedule_{season}.json", json.dumps({"data": records}).encode())
+    return records
+
+
 def fetch_season(
     season: int,
     today: datetime.datetime,
@@ -303,12 +364,7 @@ def fetch_season(
     """``(schedule, team reports, lines)`` of one season."""
     final = season_complete(season, today)
     sid = season_id(season)
-    schedule = espn.get_json(
-        f"{API}/game",
-        f"game_{season}.json" if final else None,
-        cache,
-        cayenneExp=f"season={sid}",
-    )["data"]
+    schedule = fetch_schedule(season, final, cache)
     reports = {
         report: espn.get_json(
             f"{API}/team/{report}",
