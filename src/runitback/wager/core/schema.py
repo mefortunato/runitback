@@ -42,6 +42,24 @@ class GameSchema:
             models that predict it can be scored against ``market_total``.
         market_total: The market's over/under line.
         market_total_odds: ``(over, under)`` American odds on the total.
+        draws: The sport has three outcomes (win, draw, loss), as football
+            does: models and the backtest also produce and score a draw
+            probability (``draw_prob``), and the market's three prices
+            (``market_moneyline`` and ``market_draw``) give its win and draw
+            probabilities. False (the default) leaves every two-outcome
+            computation as it is.
+        market_draw: American price of the draw (``draws`` only).
+        market_average: ``(team, draw, opponent)`` American price columns of
+            the market arm in a sport with draws (the closing market average,
+            from the same bookmakers in every season), where the sport's
+            ``market_moneyline`` and ``market_draw`` are whichever bookmaker
+            the games table preferred. Missing: those are the market arm.
+        market_closing: Column that is 1 where the market's prices for the game
+            are closing prices and 0 for opening ones (a sport whose source
+            changed bookmakers over the years): a feature of its market tokens.
+        devig: How the bookmaker margin is removed from the three prices
+            (``"proportional"``, ``"power"`` or ``"shin"``; see
+            :func:`runitback.wager.backtest.no_vig_probabilities`).
     """
 
     season: str
@@ -64,6 +82,11 @@ class GameSchema:
     total: str | None = None
     market_total: str | None = None
     market_total_odds: tuple[str, str] | None = None
+    draws: bool = False
+    market_draw: str | None = None
+    market_average: tuple[str, str, str] | None = None
+    market_closing: str | None = None
+    devig: str = "proportional"
 
     @property
     def pre_game_columns(self) -> list[str]:

@@ -58,6 +58,9 @@ function PerformanceView({ info, perf }: { info: SportInfo; perf: PerformanceDat
   const tiles: { label: string; key: keyof Metrics; lower?: boolean; format: (v?: number) => string }[] = [
     { label: "Picks the winner", key: "accuracy", format: (v) => (v === undefined ? "—" : pct(v, 1)) },
     { label: "Brier score (lower is better)", key: "brier", lower: true, format: (v) => fixed(v) },
+    ...(model.rps !== undefined
+      ? [{ label: "Ranked probability score (lower is better)", key: "rps" as const, lower: true, format: (v?: number) => fixed(v) }]
+      : []),
     { label: "Margin error, RMSE (points)", key: "rmse", lower: true, format: (v) => (v === undefined ? "—" : num(v, 1)) },
   ];
   const legend = (series: { label: string; slot: number }[]) => (

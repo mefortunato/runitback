@@ -3,7 +3,7 @@
 export type Side = 'home' | 'away';
 export type TotalSide = 'over' | 'under';
 /** A side of any market: a team, or the over / under. */
-export type Pick = Side | TotalSide;
+export type Pick = Side | TotalSide | 'draw';
 /** Markets the model is scored on and the challenge can be played on. */
 export type Market = 'spread' | 'moneyline' | 'total';
 
@@ -27,6 +27,8 @@ export interface Metrics {
 	accuracy: number;
 	brier?: number;
 	log_loss?: number;
+	/** Ranked probability score over home / draw / away (sports with draws; lower is better). */
+	rps?: number;
 }
 
 export interface SportInfo {
@@ -36,6 +38,8 @@ export interface SportInfo {
 	/** Seasons span two years and are keyed by the year they end (NBA). */
 	split_season?: boolean;
 	has_spread: boolean;
+	/** Games can end level (football): the pages show home / draw / away. */
+	draws?: boolean;
 	/** Whether the model has team embeddings to map (absent: older exports). */
 	has_team_map?: boolean;
 	/** Whether the export has the players page (player values ranked by position). */
@@ -77,8 +81,14 @@ export interface Prediction {
 	market_prob?: number | null;
 	/** Model minus market win probability (home perspective). */
 	ml_edge?: number | null;
-	/** The side the model rates above the market's odds. */
-	ml_pick?: Side | null;
+	/** The side the model rates above the market's odds ('draw' too, in a sport with draws). */
+	ml_pick?: Side | 'draw' | null;
+	/** Sports with draws (football): P(draw), P(away wins) and the market's, bookmaker margin removed.
+	 * `win_prob` is then P(home wins) over all games, a draw being a game it did not win. */
+	draw_prob?: number | null;
+	away_prob?: number | null;
+	market_draw_prob?: number | null;
+	market_away_prob?: number | null;
 	/** Predicted combined points (models that predict the total). */
 	total?: number | null;
 	/** P(combined points > the total line). */
@@ -101,7 +111,7 @@ export interface GameHeader {
 	/** Market's expected home margin: positive means the home team is favored. */
 	spread: number | null;
 	/** American moneylines. */
-	moneyline?: { home: number; away: number } | null;
+	moneyline?: { home: number; away: number; draw?: number } | null;
 	/** The over/under line on combined points. */
 	total_line?: number | null;
 	/** American odds on the over and the under. */
@@ -171,7 +181,7 @@ export interface GameResult {
 	away_score: number | null;
 	margin: number;
 	covered: Side | 'push' | null;
-	winner?: Side | 'push' | null;
+	winner?: Side | 'draw' | 'push' | null;
 	/** Combined points. */
 	total?: number | null;
 	went?: TotalSide | 'push' | null;

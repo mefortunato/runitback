@@ -65,10 +65,11 @@ def cover_side(margin: float, spread: float) -> str | None:
     return "push"
 
 
-def winner_side(margin: float) -> str | None:
+def winner_side(margin: float, draws: bool = False) -> str | None:
+    """``home`` / ``away``; a level game is a ``draw`` where the sport has them, else a ``push``."""
     if margin is None or pd.isna(margin):
         return None
-    return "home" if margin > 0 else "away" if margin < 0 else "push"
+    return "home" if margin > 0 else "away" if margin < 0 else "draw" if draws else "push"
 
 
 def total_side(total: float, line: float) -> str | None:
@@ -255,6 +256,9 @@ class Snapshot:
             home, away = (_value(row, c) for c in s.market_moneyline)
             if home is not None and away is not None:
                 moneyline = {"home": home, "away": away}
+                if s.draws:  # three outcomes: all three prices, or no moneyline
+                    draw = _value(row, s.market_draw)
+                    moneyline = None if draw is None else {**moneyline, "draw": draw}
         total_odds = None
         if s.market_total_odds:
             over, under = (_value(row, c) for c in s.market_total_odds)
@@ -291,6 +295,8 @@ class Snapshot:
         """
         from ..backtest import no_vig_probability
 
+        if self.schema.draws:
+            return self._prediction_three_way(pred, header)
         margin, win_prob = pred["pred_margin"], pred["win_prob"]
         spread = header["spread"]
         edge = None if spread is None else margin - spread
@@ -322,6 +328,58 @@ class Snapshot:
         }
         return py(out)
 
+    def _prediction_three_way(self, pred, header: dict) -> dict:
+        """:meth:`_prediction` for a sport with draws: the model's home / draw / away probabilities
+        beside the market's (all three prices, bookmaker margin removed proportionally), the
+        outcome the model rates furthest above the market's and the total. No pick against the
+        spread: the market's handicap is the Asian one, which the app does not grade."""
+        from ..backtest import no_vig_probabilities
+
+        win_prob, draw_prob = float(pred["win_prob"]), float(pred["draw_prob"])
+        away_prob = 1.0 - win_prob - draw_prob
+        out = {
+            "margin": pred["pred_margin"],
+            "win_prob": win_prob,
+            "draw_prob": draw_prob,
+            "away_prob": away_prob,
+            "edge": None,
+            "ats_pick": None,
+        }
+        market_prob = market_draw = market_away = ml_edge = ml_pick = None
+        if header["moneyline"]:
+            ml = header["moneyline"]
+            market_prob, market_draw, market_away = (
+                float(x) for x in no_vig_probabilities(ml["home"], ml["draw"], ml["away"])
+            )
+            edges = {
+                "home": win_prob - market_prob,
+                "draw": draw_prob - market_draw,
+                "away": away_prob - market_away,
+            }
+            best = max(edges, key=edges.get)
+            if edges[best] > 0:
+                ml_pick, ml_edge = best, edges[best]
+        out |= {
+            "market_prob": market_prob,
+            "market_draw_prob": market_draw,
+            "market_away_prob": market_away,
+            "ml_edge": ml_edge,
+            "ml_pick": ml_pick,
+        }
+        total = _value(pred, "pred_total")
+        line = header["total_line"]
+        total_edge = ou_pick = None
+        if total is not None and line is not None:
+            total_edge = total - line
+            ou_pick = "over" if total_edge > 0 else "under" if total_edge < 0 else None
+        out |= {
+            "total": total,
+            "over_prob": _value(pred, "over_prob"),
+            "total_edge": total_edge,
+            "ou_pick": ou_pick,
+        }
+        return py(out)
+
     def _result(self, row: pd.Series) -> dict | None:
         s = self.schema
         if pd.isna(row[s.target]):
@@ -336,8 +394,8 @@ class Snapshot:
                 "home_score": row.get(score),
                 "away_score": row.get(opp_score),
                 "margin": row[s.target],
-                "covered": cover_side(row[s.target], self._spread(row)),
-                "winner": winner_side(row[s.target]),
+                "covered": None if s.draws else cover_side(row[s.target], self._spread(row)),
+                "winner": winner_side(row[s.target], s.draws),
                 "total": total,
                 "went": total_side(total, _value(row, s.market_total)),
             }
@@ -529,7 +587,7 @@ class Snapshot:
         if "market_prob" in results:
             lined = results.dropna(subset=["market_margin", "market_prob"])
             by_season = lined.groupby(s.season)
-            if s.market_spread:
+            if s.market_spread and not s.draws:
                 summary["ats_by_season"] = {
                     int(season): ats_record(frame, s, thresholds=(0,)).iloc[0].to_dict()
                     for season, frame in by_season
@@ -550,7 +608,8 @@ class Snapshot:
                 }
         else:
             lined = results
-        decided = lined[lined[s.target] != 0]
+        # a sport with draws calibrates P(home wins) on every game (a draw is a game it did not win)
+        decided = lined if s.draws else lined[lined[s.target] != 0]
         won = decided[s.target] > 0
         sources = {"model": "win_prob"}
         if "market_prob" in decided:
@@ -570,6 +629,8 @@ class Snapshot:
                 for name, column in sources.items()
             }
         summary["seasons"] = sorted(int(x) for x in results[s.season].unique())
+        if s.draws:
+            _two_way_names(summary)
         from ..staking import performance_staking
 
         if staked := performance_staking(results, s):
@@ -602,7 +663,7 @@ class Snapshot:
             return float(np.clip(k, 0, 1))
 
         out = {}
-        if s.market_spread and "market_margin" in r:
+        if s.market_spread and not s.draws and "market_margin" in r:
             lined = r.dropna(subset=["market_margin"])
             lined = lined[lined[s.target] != lined["market_margin"]]
             prob = norm.cdf(
@@ -612,7 +673,8 @@ class Snapshot:
             out["spread"] = fit(prob, 0.5, covered.to_numpy())
         if "market_prob" in r:
             decided = r.dropna(subset=["market_prob"])
-            decided = decided[decided[s.target] != 0]
+            if not s.draws:
+                decided = decided[decided[s.target] != 0]
             won = (decided[s.target] > 0).astype(float).to_numpy()
             out["moneyline"] = fit(
                 decided["win_prob"].to_numpy(), decided["market_prob"].to_numpy(), won
@@ -652,7 +714,7 @@ class Snapshot:
             if len(self.results)
             else None
         )
-        pred_columns = ["pred_margin", "win_prob", "pred_total", "over_prob"]
+        pred_columns = ["pred_margin", "win_prob", "draw_prob", "pred_total", "over_prob"]
         frames = []
         for season, date in keys.itertuples(index=False):
             day = rows[(rows[s.season] == season) & (rows[s.date] == date)]
@@ -909,7 +971,8 @@ class Snapshot:
         out = []
         if result["covered"] in ("home", "away"):
             out.append("spread")
-        if lines["moneyline"] and result["winner"] in ("home", "away"):
+        # a draw has no side to pick: the challenge's moneyline is two-way
+        if lines["moneyline"] and not s.draws and result["winner"] in ("home", "away"):
             out.append("moneyline")
         has_total = "pred_total" in pool and not pd.isna(pool["pred_total"])
         if has_total and result["went"] in ("over", "under"):
@@ -1061,7 +1124,8 @@ class Snapshot:
                 "label": self.view.label,
                 "date_label": self.view.date_label,
                 "split_season": self.view.split_season,
-                "has_spread": bool(self.schema.market_spread),
+                "has_spread": bool(self.schema.market_spread) and not self.schema.draws,
+                "draws": bool(self.schema.draws),
                 "has_team_map": self.team_map is not None,
                 # what the browser needs to price any line: the model's
                 # residual spreads and how much to trust its disagreements
@@ -1116,6 +1180,20 @@ def _calibration(prob: pd.Series, happened: pd.Series) -> list[dict]:
         for b, n in grouped.size().items()
         if n
     ]
+
+
+def _two_way_names(summary: dict) -> None:
+    """Give a three-way summary's metrics the names the performance page reads: ``accuracy``,
+    ``brier`` and ``log_loss`` are the most-likely-outcome accuracy and the multiclass scores
+    (``accuracy3`` / ``brier3`` / ``log_loss3``), which stay beside ``rps``."""
+    for name in ("overall", "by_season", "by_phase"):
+        groups = summary.get(name, {})
+        for group in [groups] if name == "overall" else groups.values():
+            for metrics in group.values():
+                if isinstance(metrics, dict) and "accuracy3" in metrics:
+                    metrics.setdefault("accuracy", metrics["accuracy3"])
+                    metrics.setdefault("brier", metrics["brier3"])
+                    metrics.setdefault("log_loss", metrics["log_loss3"])
 
 
 def _today_eastern() -> str:

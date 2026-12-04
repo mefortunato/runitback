@@ -19,15 +19,27 @@ function hit(pick: Pick | null | undefined, outcome: Pick | 'push' | null | unde
 	return pick === outcome;
 }
 
-/** The side the model's win probability favors (null at a coin flip). */
-export function modelWinner(game: PlayedGame): Side | null {
-	const p = game.prediction.win_prob;
-	return p > 0.5 ? 'home' : p < 0.5 ? 'away' : null;
+/** The most likely of home / draw / away, where the sport has draws (null on a tie of the top two). */
+function mostLikely(home: number, draw: number, away: number): Side | 'draw' | null {
+	const top = Math.max(home, draw, away);
+	const best = ([['home', home], ['draw', draw], ['away', away]] as const).filter(([, p]) => p === top);
+	return best.length === 1 ? best[0][0] : null;
+}
+
+/** The outcome the model's probabilities favor (null at a coin flip). */
+export function modelWinner(game: PlayedGame): Side | 'draw' | null {
+	const p = game.prediction;
+	if (p.draw_prob != null && p.away_prob != null) return mostLikely(p.win_prob, p.draw_prob, p.away_prob);
+	return p.win_prob > 0.5 ? 'home' : p.win_prob < 0.5 ? 'away' : null;
 }
 
 /** The side the market favors: by the moneyline where there is one, else
  * by the spread (null without a line, or at a pick'em). */
-export function marketWinner(game: PlayedGame): Side | null {
+export function marketWinner(game: PlayedGame): Side | 'draw' | null {
+	const q = game.prediction;
+	if (q.market_prob != null && q.market_draw_prob != null && q.market_away_prob != null) {
+		return mostLikely(q.market_prob, q.market_draw_prob, q.market_away_prob);
+	}
 	const prob = game.prediction.market_prob;
 	if (prob != null) return prob > 0.5 ? 'home' : prob < 0.5 ? 'away' : null;
 	if (game.spread == null || game.spread === 0) return null;
@@ -116,11 +128,17 @@ export function summarize(games: PlayedGame[]): RecentSummary {
 	const totalGames = games.filter(
 		(g) => g.total_line != null && g.prediction.total != null && g.result.total != null
 	);
-	const decided = games.filter(
-		(g) => g.prediction.market_prob != null && (g.result.winner === 'home' || g.result.winner === 'away')
+	// two outcomes: the games with a winner; with draws every game, scored over home / draw / away
+	const threeWay = (g: PlayedGame) => g.prediction.draw_prob != null && g.prediction.market_draw_prob != null;
+	const decided = games.filter((g) =>
+		g.prediction.market_prob != null &&
+		(threeWay(g) ? g.result.winner != null : g.result.winner === 'home' || g.result.winner === 'away')
 	);
 	const won = (g: PlayedGame) => (g.result.winner === 'home' ? 1 : 0);
-
+	const score = (g: PlayedGame, home: number, draw: number | null | undefined, away: number | null | undefined) =>
+		draw == null || away == null
+			? (home - won(g)) ** 2
+			: (home - won(g)) ** 2 + (draw - (g.result.winner === 'draw' ? 1 : 0)) ** 2 + (away - (g.result.winner === 'away' ? 1 : 0)) ** 2;
 	return {
 		games: games.length,
 		winners: {
@@ -151,8 +169,8 @@ export function summarize(games: PlayedGame[]): RecentSummary {
 		brier: decided.length
 			? {
 					n: decided.length,
-					model: mean(decided.map((g) => (g.prediction.win_prob - won(g)) ** 2)),
-					market: mean(decided.map((g) => ((g.prediction.market_prob as number) - won(g)) ** 2))
+					model: mean(decided.map((g) => score(g, g.prediction.win_prob, g.prediction.draw_prob, g.prediction.away_prob))),
+					market: mean(decided.map((g) => score(g, g.prediction.market_prob as number, g.prediction.market_draw_prob, g.prediction.market_away_prob)))
 				}
 			: null
 	};

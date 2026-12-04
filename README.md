@@ -22,6 +22,7 @@ Run It Back has two parts:
 | NHL | rules engine and data | ✅ | [docs/sports/nhl.md](docs/sports/nhl.md) |
 | College basketball (men's and women's) | engine and foundation models | ✅ | [docs/sports/college-basketball.md](docs/sports/college-basketball.md) |
 | WNBA | engine and foundation models | ✅ | [docs/sports/wnba.md](docs/sports/wnba.md) |
+| Premier League | none | ✅ (win / draw / loss and total) | [docs/sports/epl.md](docs/sports/epl.md) |
 
 ## Quick start
 
@@ -72,7 +73,8 @@ The same is available over HTTP (`POST /api/nfl/simulate`) and the CLI
 - [Tests](docs/testing.md): what the test suite covers
 - Per sport: [NFL](docs/sports/nfl.md) · [NBA](docs/sports/nba.md) ·
   [College football](docs/sports/cfb.md) · [MLB](docs/sports/mlb.md) · [NHL](docs/sports/nhl.md) ·
-  [College basketball](docs/sports/college-basketball.md) · [WNBA](docs/sports/wnba.md)
+  [College basketball](docs/sports/college-basketball.md) · [WNBA](docs/sports/wnba.md) ·
+  [Premier League](docs/sports/epl.md)
 - [Multi-sport player model plan](docs/multisport/PLAN.md)
 
 ## Development

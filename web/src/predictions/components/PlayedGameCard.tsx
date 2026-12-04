@@ -38,8 +38,8 @@ export default function PlayedGameCard({ game, sport, hasSpread = true }: { game
           {game.kickoff && <span className="muted small">{kickoffLabel(game.kickoff)}</span>}
         </div>
       </div>
-      <SpreadChart home={game.home} away={game.away} spread={game.spread} model={game.prediction.margin} result={result.margin} />
-      <WinProbBar home={game.home} away={game.away} probability={game.prediction.win_prob} />
+      <SpreadChart home={game.home} away={game.away} spread={game.spread} model={game.prediction.margin} result={result.margin} goals={game.prediction.draw_prob != null} />
+      <WinProbBar home={game.home} away={game.away} probability={game.prediction.win_prob} draw={game.prediction.draw_prob ?? null} />
       <MarketTable game={game} prediction={game.prediction} result={result} hasSpread={hasSpread} />
       {verdicts.length > 0 && (
         <div className={s.verdicts} aria-label="How the model's picks did">

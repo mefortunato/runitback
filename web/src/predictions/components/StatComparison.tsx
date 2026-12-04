@@ -22,8 +22,8 @@ function share(a: number | null, h: number | null, side: "away" | "home") {
 
 const fmt = (v: number | null, decimals: number) => (v === null || v === undefined ? "—" : v.toFixed(decimals));
 
-export default function StatComparison({ stats, away, home, dateLabel = "Week", splitSeason = false }: {
-  stats: StatDef[]; away: TeamSummary; home: TeamSummary; dateLabel?: string; splitSeason?: boolean;
+export default function StatComparison({ stats, away, home, dateLabel = "Week", splitSeason = false, showAts = true }: {
+  stats: StatDef[]; away: TeamSummary; home: TeamSummary; dateLabel?: string; splitSeason?: boolean; showAts?: boolean;
 }) {
   const basis = (summary: TeamSummary) => {
     const games = `${summary.games} game${summary.games === 1 ? "" : "s"}`;
@@ -48,11 +48,13 @@ export default function StatComparison({ stats, away, home, dateLabel = "Week", 
         <span className={s.label}>Record</span>
         <span className={cx(s.value, "tabular", s.right)}>{winLoss(home.record)}</span>
       </div>
-      <div className={cx(s.row, s.record)}>
-        <span className={cx(s.value, "tabular")}>{atsRecord(away.ats)}</span>
-        <span className={s.label}>Against the spread</span>
-        <span className={cx(s.value, "tabular", s.right)}>{atsRecord(home.ats)}</span>
-      </div>
+      {showAts && (
+        <div className={cx(s.row, s.record)}>
+          <span className={cx(s.value, "tabular")}>{atsRecord(away.ats)}</span>
+          <span className={s.label}>Against the spread</span>
+          <span className={cx(s.value, "tabular", s.right)}>{atsRecord(home.ats)}</span>
+        </div>
+      )}
       {stats.map((stat) => {
         const a = away.averages[stat.key] ?? null;
         const h = home.averages[stat.key] ?? null;

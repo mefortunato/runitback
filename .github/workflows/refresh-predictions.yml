@@ -113,9 +113,9 @@ jobs:
           source scripts/ci/release.sh
           fetch_webdata "$WANT"
           echo "sha256=$(sha256sum webdata.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          # the sports Train has published (the WNBA, the NHL, college football and basketball only once it has)
+          # the sports Train has published (the WNBA, the NHL, the Premier League, college football and basketball only once it has)
           sports=""
-          for s in nfl nba wnba nhl cfb wcbb cbb; do
+          for s in nfl nba wnba nhl cfb wcbb cbb epl; do
             if [ -f "webdata/$s/meta.json" ]; then sports="${sports:+$sports,}$s"; fi
           done
           [ -n "$sports" ] || { echo "::error::webdata has no sport to export"; exit 1; }

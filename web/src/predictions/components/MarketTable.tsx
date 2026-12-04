@@ -36,14 +36,28 @@ export default function MarketTable({ game, prediction, result = null, hasSpread
       hit: graded(p?.ats_pick, result?.covered),
     });
   }
-  if (ml) {
+  if (ml && p?.draw_prob != null) {
+    // football: home / draw / away, the model's probabilities beside the market's (no-vig)
+    const triple = (h: number | null | undefined, d: number | null | undefined, a: number | null | undefined) =>
+      h == null || d == null || a == null ? "—" : `${game.home.team} ${pct(h)} · Draw ${pct(d)} · ${game.away.team} ${pct(a)}`;
+    const odds = p.ml_pick ? ml[p.ml_pick] : undefined;
+    rows.push({
+      market: "Win/draw/loss",
+      vegas: triple(p.market_prob, p.market_draw_prob, p.market_away_prob),
+      model: triple(p.win_prob, p.draw_prob, p.away_prob),
+      pick: p.ml_pick && p.ml_edge != null
+        ? `${pickLabel(p.ml_pick, game.home, game.away)} ${americanOdds(odds)} (+${pct(Math.abs(p.ml_edge), 1)})` : "—",
+      result: result ? (result.winner === "draw" ? "Draw" : result.winner === "home" || result.winner === "away" ? `${team(result.winner).team} won` : "—") : null,
+      hit: graded(p.ml_pick, result?.winner),
+    });
+  } else if (ml) {
     rows.push({
       market: "Moneyline",
       vegas: `${team(fav).team} ${americanOdds(ml[fav])}${vegasFav === null ? "" : ` (${pct(vegasFav)})`}`,
       model: modelFav === null ? "—" : `${team(fav).team} ${pct(modelFav)}`,
-      pick: p?.ml_pick && p.ml_edge != null
+      pick: p?.ml_pick && p.ml_edge != null && p.ml_pick !== "draw"
         ? `${pickLabel(p.ml_pick, game.home, game.away)} ${americanOdds(ml[p.ml_pick])} (+${pct(Math.abs(p.ml_edge), 1)})` : "—",
-      result: result ? (result.winner === "push" ? "Tie" : result.winner ? `${team(result.winner).team} won` : "—") : null,
+      result: result ? (result.winner === "push" || result.winner === "draw" ? "Tie" : result.winner ? `${team(result.winner).team} won` : "—") : null,
       hit: graded(p?.ml_pick, result?.winner),
     });
   }
