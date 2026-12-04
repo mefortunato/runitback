@@ -251,13 +251,22 @@ def test_download_season_finds_the_file_holding_the_season(tmp_path):
 def test_schedule_players_and_shifts_from_api(tmp_path):
     def fetch(url):
         url = urllib.parse.unquote_plus(url)
-        if "/game?" in url:
-            return {"data": [dict(id=2024020001, gameDate="2024-10-04", gameType=2, homeTeamId=7, visitingTeamId=1,
-                                  homeScore=1, visitingScore=0, gameStateId=7),
-                             dict(id=2024010001, gameDate="2024-09-20", gameType=1, homeTeamId=7, visitingTeamId=1,
-                                  homeScore=1, visitingScore=0, gameStateId=7)]}
-        if url.endswith("/team"):
-            return {"data": [dict(id=7, triCode="BUF"), dict(id=1, triCode="NJD")]}
+        if url.endswith("/standings-season"):
+            return {"seasons": [dict(id=20232024, standingsStart="2023-10-10"),
+                                dict(id=20242025, standingsStart="2024-10-04")]}
+        if "/schedule/" in url:
+            def game(gid, gtype, state, season=20242025, score=1):
+                return dict(id=gid, season=season, gameType=gtype, gameState=state,
+                            homeTeam=dict(id=7, abbrev="BUF", score=score), awayTeam=dict(id=1, abbrev="NJD", score=0))
+            weeks = {  # the second week repeats a game (postponed and moved) and holds a future one
+                "2024-10-04": dict(nextStartDate="2024-10-11", playoffEndDate="2025-06-20", gameWeek=[
+                    dict(date="2024-10-04", games=[game(2024020001, 2, "OFF"), game(2024010001, 1, "OFF")])]),
+                "2024-10-11": dict(nextStartDate="2025-09-01", playoffEndDate="2025-06-20", gameWeek=[
+                    dict(date="2024-10-12", games=[game(2024020001, 2, "OFF")]),
+                    dict(date="2024-10-15", games=[game(2024020002, 2, "FUT", score=None),
+                                                   game(2025020001, 2, "FUT", season=20252026)])]),
+            }
+            return weeks[url.rsplit("/", 1)[1]]
         if "skater/summary" in url:
             return {"data": [dict(playerId=11, skaterFullName="A B", positionCode="C", shootsCatches="L",
                                   gamesPlayed=1)] if "gameTypeId=2" in url else []}
@@ -271,7 +280,12 @@ def test_schedule_players_and_shifts_from_api(tmp_path):
         raise AssertionError(url)
 
     g = pd.read_parquet(download_schedule(2025, tmp_path, fetch=fetch))
-    assert list(g["game_id"]) == [2024020001] and g.iloc[0]["home"] == "BUF" and g.iloc[0]["game_type"] == "REG"
+    assert list(g["game_id"]) == [2024020001, 2024020002]
+    first, nxt = g.iloc[0], g.iloc[1]
+    assert (first["home"], first["away"], first["game_type"], first["state"]) == ("BUF", "NJD", "REG", 7)
+    assert (first["game_date"], first["home_final"], first["home_team_id"]) == ("2024-10-12", 1, 7)
+    assert nxt["state"] == 1 and pd.isna(nxt["home_final"])
+    assert pd.read_parquet(download_schedule(2026, tmp_path, fetch=fetch)).empty  # not a listed season
     p = pd.read_parquet(download_players(2025, tmp_path, fetch=fetch))
     assert set(zip(p["player_id"], p["position"])) == {(11, "C"), (1, "G")}
     assert download_shifts([GID], tmp_path, fetch=fetch) == 1
