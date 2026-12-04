@@ -185,3 +185,49 @@ def test_lines_keep_their_side_when_espn_agrees_on_the_home_team():
     bare = {"2024020002": odds}
     built = nhl.build_games(SCHEDULE, REPORTS, TEAMS, bare, today=TODAY)
     assert row(built, 2024020002, "TOR").moneyline == -150
+
+
+def web_game(gid, start_utc, home, away, state="OFF", scores=(None, None), game_type=2, season=20242025):
+    return {"id": gid, "season": season, "gameType": game_type, "startTimeUTC": start_utc,
+            "gameState": state, "periodDescriptor": {"number": 3},
+            "homeTeam": {"id": home, "abbrev": "X", "score": scores[0]},
+            "awayTeam": {"id": away, "abbrev": "Y", "score": scores[1]}}  # fmt: skip
+
+
+WEEKS = {
+    "2024-10-08": {"nextStartDate": "2024-10-15", "playoffEndDate": "2025-06-20", "gameWeek": [
+        {"date": "2024-10-08", "games": [web_game(2024020001, "2024-10-08T23:00:00Z", 59, 6, scores=(2, 1))]},
+        {"date": "2024-10-09", "games": [web_game(2024020002, "2024-10-09T23:30:00Z", 10, 6, scores=(4, 1))]}]},
+    "2024-10-15": {"nextStartDate": "2025-09-01", "playoffEndDate": "2025-06-20", "gameWeek": [
+        # a moved game listed again, a future one and the next season's opener
+        {"date": "2024-10-15", "games": [web_game(2024020002, "2024-10-09T23:30:00Z", 10, 6, scores=(4, 1)),
+                                         web_game(2024020004, "2024-10-16T00:00:00Z", 6, 52, state="FUT"),
+                                         web_game(2025020001, "2024-10-16T00:00:00Z", 6, 52, state="FUT",
+                                                  season=20252026)]}]},
+}  # fmt: skip
+
+
+def test_web_schedule_becomes_stats_records(monkeypatch, tmp_path):
+    calls = []
+
+    def get_json(url, name=None, cache=None, **params):
+        calls.append(url)
+        if url.endswith("/standings-season"):
+            return {"seasons": [{"id": 20242025, "standingsStart": "2024-10-08"}]}
+        return WEEKS[url.rsplit("/", 1)[1]]
+
+    monkeypatch.setattr(nhl.espn, "get_json", get_json)
+    cache = espn.Cache(str(tmp_path))
+    records = nhl.fetch_schedule(2025, True, cache)
+    assert [r["id"] for r in records] == [2024020001, 2024020002, 2024020004]
+    first = records[0]
+    assert first["easternStartTime"] == "2024-10-08T19:00:00" and first["gameStateId"] == 7
+    assert (first["homeTeamId"], first["visitingTeamId"], first["homeScore"]) == (59, 6, 2)
+    assert records[2]["gameDate"] == "2024-10-15" and records[2]["gameStateId"] == 1
+    assert first["period"] == 3 and records[2]["period"] is None
+    n = len(calls)
+    assert nhl.fetch_schedule(2025, True, cache) == records and len(calls) == n  # cached
+    games = nhl.schedule_frame(records, nhl.team_codes(TEAMS))
+    assert list(games["home_team"]) == ["UTA", "TOR", "BOS"]
+    assert list(games["completed"]) == [True, True, False]
+    assert games["start_date"].iloc[0] == "2024-10-08T23:00Z"
