@@ -29,9 +29,10 @@
 # Lines come from The Odds API (ODDS_API_KEY secret; no game within 8 days: no request). The
 # schedule fits its free tier's 150 requests a month: about 23 runs a week in season, more on
 # game days (times in UTC, before each Eastern kickoff window). Without the key the previous
-# export's lines carry over. NBA and NHL lines (about 3 and 2 requests each: the NHL has no
-# spread market) are fetched only by the daily run and by manual runs, so the extra cost is
-# about 30 requests a month each; the other runs carry their previous lines over.
+# export's lines carry over. NFL lines (3 credits a fetch) are fetched by the daily run, the
+# Sunday-morning run and the runs before Sunday, Monday and Thursday night (about 50 a month);
+# NBA and NHL lines (3 and 2 credits: the NHL has no spread market) by the daily run only (about
+# 30 a month each). Manual runs fetch all three; the other runs carry the previous lines over.
 #
 # Each sport runs in its own job, at the same time (the run takes as long as its slowest sport, not
 # all of them in turn): `plan` lists the sports the webdata has and fetches the published data once;
@@ -264,11 +265,13 @@ jobs:
           SCHEDULE: ${{ github.event.schedule }}
           SPORT: ${{ matrix.sport }}
         run: |
-          odds="{nfl: oddsapi, cfb: espn}"
-          # NBA and NHL lines: the daily run and manual runs only (The Odds API's monthly quota)
-          if [ -z "$SCHEDULE" ] || [ "$SCHEDULE" = "17 10 * * *" ]; then
-            odds="{nfl: oddsapi, nba: oddsapi, nhl: oddsapi, cfb: espn}"
-          fi
+          # The Odds API's monthly quota: NFL lines on the daily run, Sunday morning and before
+          # the night games; NBA and NHL lines on the daily run; all three on manual runs
+          case "$SCHEDULE" in
+            "" | "17 10 * * *") odds="{nfl: oddsapi, nba: oddsapi, nhl: oddsapi, cfb: espn}" ;;
+            "17 16 * * 0" | "47 23 * * 0,1,4") odds="{nfl: oddsapi, cfb: espn}" ;;
+            *) odds="{cfb: espn}" ;;
+          esac
           runitback-wager web export --data_dir webdata --output_dir out --sports "[$SPORT]" \
             --refresh true --require_refresh false --odds "$odds" \
             --odds_history previous --challenge_from previous \
@@ -317,11 +320,13 @@ jobs:
           mkdir -p parts
           runitback-wager web merge --parts_dir parts --output_dir out \
             --sports "[$SPORTS]" --previous previous
-          # a run that fetched no NBA lines keeps the published ones (the sync below deletes
-          # what is missing from out/data)
-          if [ ! -f out/data/nba/odds.json ] && [ -f previous/nba/odds.json ]; then
-            mkdir -p out/data/nba && cp previous/nba/odds.json out/data/nba/odds.json
-          fi
+          # a run that fetched no NFL, NBA or NHL lines keeps the published ones (the sync below
+          # deletes what is missing from out/data)
+          for s in nfl nba nhl; do
+            if [ ! -f "out/data/$s/odds.json" ] && [ -f "previous/$s/odds.json" ]; then
+              mkdir -p "out/data/$s" && cp "previous/$s/odds.json" "out/data/$s/odds.json"
+            fi
+          done
       - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
