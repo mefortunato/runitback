@@ -45,8 +45,14 @@ def with_puck_line(games: pd.DataFrame, sigma: float = 8.5) -> pd.DataFrame:
 
 @pytest.fixture(scope="module")
 def hc_sport():
+    """Registered for this module only: tests elsewhere enumerate every sport and view."""
+    from runitback.wager.core import sport as sport_module
+    from runitback.wager.web import views as views_module
+
     register_sport(Sport(name="toyhc", schema=HC_SCHEMA, download=lambda **_: None))
-    return "toyhc"
+    yield "toyhc"
+    sport_module._registry.pop("toyhc", None)
+    views_module._views.pop("toyhc", None)
 
 
 @pytest.fixture(scope="module")
