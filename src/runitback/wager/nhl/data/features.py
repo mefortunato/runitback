@@ -23,8 +23,9 @@ OPP_STATS_COLUMNS = [f"opp_{col}" for col in STATS_COLUMNS]
 # The betting market from ESPN's odds API (from 2019-20). There is no point
 # spread: the puck line is a fixed 1.5-goal handicap priced like a
 # moneyline, so the market's view of a game is its moneylines (and its
-# expected margin the one they imply; see backtest.market_predictions).
-# Like the NFL's they are not default features.
+# expected margin the one they imply; see backtest.market_predictions); the
+# puck line is scored as a market of its own (market_handicap). Like the
+# NFL's they are not default features.
 MARKET_COLUMNS = [
     "moneyline",
     "opp_moneyline",
@@ -62,4 +63,7 @@ SCHEMA = GameSchema(
     total="total",
     market_total="total_line",
     market_total_odds=("over_odds", "under_odds"),
+    # the puck line: scored against its own prices (backtest.handicap_summary)
+    market_handicap="puck_line",
+    market_handicap_odds=("puck_line_odds", "opp_puck_line_odds"),
 )

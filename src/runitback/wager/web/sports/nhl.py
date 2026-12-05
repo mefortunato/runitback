@@ -41,6 +41,7 @@ VIEW = SportView(
     recent_dates=14,
     split_season=True,
     recent_games=8,
+    handicap_label="Puck line",
     stats=(
         Stat("goals", "Goals scored", column("goals"), 2),
         Stat("goals_allowed", "Goals allowed", column("opp_goals"), 2, False),

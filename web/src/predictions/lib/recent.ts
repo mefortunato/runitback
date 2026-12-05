@@ -47,7 +47,7 @@ export function marketWinner(game: PlayedGame): Side | 'draw' | null {
 }
 
 /** How the model did on `market` for a played game. */
-export function grade(game: PlayedGame, market: Market | 'winner'): Grade {
+export function grade(game: PlayedGame, market: Market | 'winner' | 'handicap'): Grade {
 	const p = game.prediction;
 	const r = game.result;
 	if (market === 'winner') {
@@ -71,6 +71,13 @@ export function grade(game: PlayedGame, market: Market | 'winner'): Grade {
 			units: h === null || odds === undefined ? 0 : units(odds, h)
 		};
 	}
+	if (market === 'handicap') {
+		// the puck line: priced like a moneyline, at the side's posted odds
+		const pick = p.hc_pick ?? null;
+		const odds = pick ? game.handicap?.[pick] : undefined;
+		const h = odds === undefined ? null : hit(pick, r.handicap_covered);
+		return { pick, outcome: r.handicap_covered ?? null, hit: h, units: h === null || odds === undefined ? 0 : units(odds, h) };
+	}
 	const pick = p.ou_pick ?? null;
 	const h = game.total_line == null ? null : hit(pick, r.went);
 	const odds = pick === 'over' || pick === 'under' ? (game.total_odds?.[pick] ?? SPREAD_ODDS) : SPREAD_ODDS;
@@ -92,6 +99,8 @@ export interface RecentSummary {
 	spread: MarketRecord | null;
 	moneyline: MarketRecord | null;
 	total: MarketRecord | null;
+	/** The handicap (puck line), at each side's posted odds. */
+	handicap: MarketRecord | null;
 	/** Mean absolute miss of the margin: the model's prediction vs the spread
 	 * (games with a spread). */
 	margin: { n: number; model: number; market: number } | null;
@@ -148,6 +157,7 @@ export function summarize(games: PlayedGame[]): RecentSummary {
 		spread: tally(games.map((g) => grade(g, 'spread')), lined),
 		moneyline: tally(games.map((g) => grade(g, 'moneyline')), withMl),
 		total: tally(games.map((g) => grade(g, 'total')), withTotal),
+		handicap: tally(games.map((g) => grade(g, 'handicap')), games.map((g) => g.handicap != null)),
 		margin: spreadGames.length
 			? {
 					n: spreadGames.length,

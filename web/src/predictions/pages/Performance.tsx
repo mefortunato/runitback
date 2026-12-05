@@ -25,8 +25,14 @@ export default function Performance({ info }: { info: SportInfo }) {
   return <PerformanceView info={info} perf={data} />;
 }
 
+// the betting section's tabs: the challenge's markets and, where the sport has one, the handicap
+// priced like a moneyline (the NHL's puck line)
+type Tab = Market | "handicap";
+
 function PerformanceView({ info, perf }: { info: SportInfo; perf: PerformanceData }) {
-  const [chosen, setChosen] = useState<Market>("spread");
+  const [chosen, setChosen] = useState<Tab>("spread");
+  const hcLabel = info.handicap_label || "Handicap";
+  const tabLabel = (m: Tab) => (m === "handicap" ? hcLabel : MARKET_LABELS[m]);
   const market = perf.overall.market;
   const model = perf.overall.model;
   const ats = perf.ats?.[0];
@@ -34,22 +40,29 @@ function PerformanceView({ info, perf }: { info: SportInfo; perf: PerformanceDat
   const last = seasonText(perf.seasons[perf.seasons.length - 1], info.split_season);
   const lower = info.date_label.toLowerCase();
   // the betting section's markets: those the backtest scored
-  const markets: Market[] = [...(perf.ats ? ["spread" as const] : []), ...(perf.moneyline ? ["moneyline" as const] : []),
-    ...(perf.totals ? ["total" as const] : [])];
+  const markets: Tab[] = [...(perf.ats ? ["spread" as const] : []), ...(perf.moneyline ? ["moneyline" as const] : []),
+    ...(perf.totals ? ["total" as const] : []), ...(perf.handicap ? ["handicap" as const] : [])];
   const m_ = markets.includes(chosen) ? chosen : (markets[0] ?? "spread");
-  const betRows: BetRow[] = m_ === "moneyline" ? (perf.moneyline ?? []) : m_ === "total" ? (perf.totals?.record ?? []) : (perf.ats ?? []);
-  const edgeLabel = (row: BetRow) => (m_ === "moneyline" ? `${Math.round(row.min_edge * 100)} pct pts` : `${row.min_edge} pts`);
-  const staking = perf.staking?.[m_];
+  const betRows: BetRow[] = m_ === "moneyline" ? (perf.moneyline ?? []) : m_ === "total" ? (perf.totals?.record ?? [])
+    : m_ === "handicap" ? (perf.handicap?.record ?? []) : (perf.ats ?? []);
+  // the moneyline and the handicap are bet on probability edges, the spread and total on points
+  const byProb = m_ === "moneyline" || m_ === "handicap";
+  const edgeLabel = (row: BetRow) => (byProb ? `${Math.round(row.min_edge * 100)} pct pts` : `${row.min_edge} pts`);
+  const staking = m_ === "handicap" ? undefined : perf.staking?.[m_];
   const policyLabel = (p: StakingPolicy) =>
     p.policy === "flat" ? "Flat: 1 unit on every pick"
       : p.policy === "proportional" ? "Proportional to the edge"
       : p.policy === "learned" ? "Learned from past edges (Kelly)"
       : p.policy === "model_kelly" ? "Model's own probability (Kelly)"
       : `1 unit only if edge over ${p.policy.replace("edge>", "")}`;
-  const edgeUnit = (e: number) => (m_ === "moneyline" ? `${(e * 100).toFixed(1)} pct pts` : `${e.toFixed(1)} pts`);
+  const edgeUnit = (e: number) => (byProb ? `${(e * 100).toFixed(1)} pct pts` : `${e.toFixed(1)} pts`);
   const overCalibration = perf.over_calibration
     ? [{ label: "Model", slot: 1, bins: perf.over_calibration.model },
        ...(perf.over_calibration.market ? [{ label: "Vegas", slot: 2, bins: perf.over_calibration.market }] : [])]
+    : [];
+  const hcCalibration = perf.handicap_calibration
+    ? [{ label: "Model", slot: 1, bins: perf.handicap_calibration.model },
+       ...(perf.handicap_calibration.market ? [{ label: "Vegas", slot: 2, bins: perf.handicap_calibration.market }] : [])]
     : [];
   const calibration = [{ label: "Model", slot: 1, bins: perf.calibration.model },
     ...(perf.calibration.market ? [{ label: "Vegas", slot: 2, bins: perf.calibration.market }] : [])];
@@ -124,6 +137,7 @@ function PerformanceView({ info, perf }: { info: SportInfo; perf: PerformanceDat
                 {perf.ats_by_season && <th className={s.num}>ATS</th>}
                 {perf.moneyline_by_season && <th className={s.num}>Moneyline</th>}
                 {perf.totals_by_season && <th className={s.num}>Over/under</th>}
+                {perf.handicap_by_season && <th className={s.num}>{hcLabel}</th>}
               </tr>
             </thead>
             <tbody>
@@ -131,6 +145,7 @@ function PerformanceView({ info, perf }: { info: SportInfo; perf: PerformanceDat
                 const row = perf.ats_by_season?.[season];
                 const ml = perf.moneyline_by_season?.[season];
                 const ou = perf.totals_by_season?.[season];
+                const hc = perf.handicap_by_season?.[season];
                 const n = cx(s.num, "tabular");
                 return (
                   <tr key={season}>
@@ -145,6 +160,7 @@ function PerformanceView({ info, perf }: { info: SportInfo; perf: PerformanceDat
                     {row && <td className={n}>{record(row)} ({row.win_pct === null ? "—" : pct(row.win_pct, 1)})</td>}
                     {perf.moneyline_by_season && <td className={cx(n, ml && ml.roi > 0 && s.win)}>{ml ? `${record(ml)} (${unitsLabel(ml.units ?? 0)})` : "—"}</td>}
                     {perf.totals_by_season && <td className={cx(n, ou && ou.roi > 0 && s.win)}>{ou ? `${record(ou)} (${ou.win_pct === null ? "—" : pct(ou.win_pct, 1)})` : "—"}</td>}
+                    {perf.handicap_by_season && <td className={cx(n, hc && hc.roi > 0 && s.win)}>{hc ? `${record(hc)} (${unitsLabel(hc.units ?? 0)})` : "—"}</td>}
                   </tr>
                 );
               })}
@@ -186,12 +202,14 @@ function PerformanceView({ info, perf }: { info: SportInfo; perf: PerformanceDat
               {markets.length > 1 && (
                 <div className={s.tabs} role="tablist" aria-label="Market">
                   {markets.map((m) => (
-                    <button key={m} role="tab" aria-selected={m_ === m} className={cx(m_ === m && s.active)} onClick={() => setChosen(m)}>{MARKET_LABELS[m]}</button>
+                    <button key={m} role="tab" aria-selected={m_ === m} className={cx(m_ === m && s.active)} onClick={() => setChosen(m)}>{tabLabel(m)}</button>
                   ))}
                 </div>
               )}
               <p className="muted small">
-                {m_ === "moneyline"
+                {m_ === "handicap"
+                  ? `The ${hcLabel.toLowerCase()} gives the favorite −1.5 and the underdog +1.5, each side priced like a moneyline. The model's chance of each side covering is its chance of the margin landing past the line. Bet the side it rates more likely to cover than the odds imply (vig removed), at the posted price.`
+                  : m_ === "moneyline"
                   ? "Bet the team the model rates more likely to win than the market's odds imply (vig removed), when the gap is more than a few percentage points. Profit is at the posted moneyline: favorites pay less than a unit, underdogs more."
                   : m_ === "total"
                   ? "Bet the over when the model's total is above the line by more than a few points, the under when it is below. Profit is at the posted over/under odds."
@@ -228,6 +246,12 @@ function PerformanceView({ info, perf }: { info: SportInfo; perf: PerformanceDat
                   On {perf.totals.n} games the model's total missed by {num(perf.totals.rmse.model, 1)} points (RMSE), the line by {num(perf.totals.rmse.market, 1)}.
                   {perf.totals.brier.model !== undefined && ` Over/under Brier score: model ${fixed(perf.totals.brier.model)}${perf.totals.brier.market !== undefined ? `, Vegas ${fixed(perf.totals.brier.market)}` : ""}.`}
                   {` Correlation between the model's edge and how the total finished against the line: ${perf.totals.edge_correlation.r.toFixed(3)} (95% range ${perf.totals.edge_correlation.ci95_low.toFixed(3)} to ${perf.totals.edge_correlation.ci95_high.toFixed(3)}).`}
+                </p>
+              ) : m_ === "handicap" && perf.handicap ? (
+                <p className="muted small">
+                  On {perf.handicap.n} games the favorite covered −1.5 {pct(perf.handicap.favorite_covered, 1)} of the time.
+                  {` Brier score of the home side covering: model ${fixed(perf.handicap.brier.model)}, Vegas ${fixed(perf.handicap.brier.market)}`}
+                  {` (model minus Vegas ${perf.handicap.paired.d_brier >= 0 ? "+" : "−"}${Math.abs(perf.handicap.paired.d_brier).toFixed(4)} ± ${perf.handicap.paired.d_brier_ci95.toFixed(4)}, 95% range; below zero is better).`}
                 </p>
               ) : m_ === "moneyline" && market ? (
                 <p className="muted small">
@@ -290,6 +314,15 @@ function PerformanceView({ info, perf }: { info: SportInfo; perf: PerformanceDat
                   </tbody>
                 </table>
               </details>
+            </div>
+          )}
+
+          {hcCalibration.length > 0 && (
+            <div className="card">
+              <h2>{hcLabel} calibration</h2>
+              <p className="muted small">When the model gives the home side of the {hcLabel.toLowerCase()} a 40% chance, does it cover about 40% of the time?</p>
+              {legend(hcCalibration)}
+              <CalibrationChart series={hcCalibration} event="cover" />
             </div>
           )}
 

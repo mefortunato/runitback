@@ -105,7 +105,7 @@ export default function Upcoming({ info, season, date }: { info: SportInfo; seas
           )}
           <div className={s.games}>
             {games.map((g) => (
-              <GameCard key={g.game_id} game={g} sport={info.sport} odds={gameOdds(odds, g.game_id)} hasSpread={info.has_spread} />
+              <GameCard key={g.game_id} game={g} sport={info.sport} odds={gameOdds(odds, g.game_id)} hasSpread={info.has_spread} handicapLabel={info.handicap_label} />
             ))}
           </div>
         </>

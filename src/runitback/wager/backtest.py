@@ -12,7 +12,9 @@ moneyline (at the posted odds) and, for models that predict the total, on
 the over/under. Sports without a point spread (hockey's puck line and
 baseball's run line are fixed handicaps priced like moneylines) are scored
 against the moneylines alone, and the market's margin is the one its win
-probability implies (:func:`implied_sigma`).
+probability implies (:func:`implied_sigma`); where the schema names the
+handicap (``market_handicap``) it is scored as a market of its own, against
+its prices (:mod:`runitback.wager.handicap`).
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ from .core.predictor import Predictor
 from .core.schema import GameSchema, one_row_per_game, played, upcoming
 from .core.splits import SeasonSplit, split_seasons
 from .core.sport import get_sport
+from .handicap import format_handicap, handicap_summary, has_handicap, with_handicap
 
 # Fits a model on the games it is given (all before the test season).
 Fitter = Callable[[pd.DataFrame, SeasonSplit], Predictor]
@@ -430,6 +433,8 @@ def walk_forward(
             sigma = market_sigma(history, schema)
             market = market_predictions(season_preds, schema, sigma)
             season_preds = pd.concat([season_preds, market], axis=1)
+        if has_handicap(schema):
+            season_preds = with_handicap(season_preds, schema)
         out.append(season_preds)
         if verbose:
             print(
@@ -445,6 +450,9 @@ def walk_forward(
     keep += [*(schema.market_moneyline or ()), *(schema.market_total_odds or ())]
     keep += ["pred_margin", "win_prob", "market_margin", "market_prob"]
     keep += ["cover_prob", "pred_total", "over_prob", "market_over_prob"]
+    # a fixed handicap priced like a moneyline (the puck line)
+    keep += [schema.market_handicap, *(schema.market_handicap_odds or ())]
+    keep += ["handicap_prob", "market_handicap_prob"]
     # a sport with draws (columns the other sports' results do not have)
     keep += [schema.market_draw, *(schema.market_average or ())]
     keep += ["draw_prob", "market_draw_prob", "book_prob", "book_draw_prob"]
@@ -706,6 +714,9 @@ def summarize(results: pd.DataFrame, schema: GameSchema, early_dates: int = 4):
         totals = totals_summary(results, schema)
         if totals:
             summary["totals"] = totals
+        handicap = handicap_summary(results, schema)
+        if handicap:
+            summary["handicap"] = handicap
     return summary
 
 
@@ -786,6 +797,9 @@ def summarize_three_way(
         totals = totals_summary(results, schema)
         if totals:
             summary["totals"] = totals
+        handicap = handicap_summary(results, schema)
+        if handicap:
+            summary["handicap"] = handicap
     return summary
 
 
@@ -850,6 +864,8 @@ def format_summary(summary: dict) -> str:
             f"(95% CI {corr['ci95_low']:+.4f} to {corr['ci95_high']:+.4f})\n"
             + record.to_string(**fmt)
         )
+    if "handicap" in summary:
+        parts.append(format_handicap(summary["handicap"], "Handicap (puck line)"))
     return "\n\n".join(parts)
 
 

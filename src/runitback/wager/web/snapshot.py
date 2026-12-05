@@ -28,6 +28,7 @@ from ..core.io import read_table
 from ..core.predictor import Predictor, load_predictor
 from ..core.schema import one_row_per_game, played, upcoming
 from ..core.sport import get_sport
+from ..handicap import handicap_record, has_handicap, with_handicap
 from ..inference.utils import power_ratings
 from .lineups import LineupEditor
 from .views import SportView, get_view
@@ -146,6 +147,8 @@ class Snapshot:
 
         if len(pool):
             pool = pool.assign(**{schema.game_id: pool[schema.game_id].astype(str)})
+        # the puck line's probabilities (backtests stored before the model gave them included)
+        pool = with_handicap(pool, schema)
         self.results = pool  # every backtest game, pushes included
         self.performance_summary = self._performance() if len(pool) else None
         self.trust = self._trust() if len(pool) else {}
@@ -264,10 +267,19 @@ class Snapshot:
             over, under = (_value(row, c) for c in s.market_total_odds)
             if over is not None and under is not None:
                 total_odds = {"over": over, "under": under}
+        handicap = None
+        if has_handicap(s):
+            line = _value(row, s.market_handicap)
+            home, away = (_value(row, c) for c in s.market_handicap_odds)
+            if line is not None and home is not None and away is not None:
+                handicap = {"line": line, "home": home, "away": away}
         return {
             "moneyline": moneyline,
             "total_line": _value(row, s.market_total),
             "total_odds": total_odds,
+            # the puck line: the line the home team must beat (1.5: home -1.5)
+            # and both sides' prices; absent for sports without one
+            **({"handicap": handicap} if has_handicap(s) else {}),
         }
 
     def _header(self, row: pd.Series) -> dict:
@@ -326,7 +338,33 @@ class Snapshot:
             "total_edge": total_edge,
             "ou_pick": ou_pick,
         }
+        if header.get("handicap"):
+            out |= self._handicap_prediction(pred, header)
         return py(out)
+
+    def _handicap_prediction(self, pred, header: dict) -> dict:
+        """The model's and the market's probability that the home team covers
+        the puck line, and the side whose model probability beats the market's.
+        The model's comes with its prediction (``handicap_prob``) or, for a
+        prediction without it, from a normal around its margin with the
+        served model's residual spread."""
+        from scipy.stats import norm
+
+        from ..backtest import no_vig_probability
+
+        line = header["handicap"]
+        prob = _value(pred, "handicap_prob")
+        if prob is None:
+            prob = float(norm.cdf((pred["pred_margin"] - line["line"]) / self.sigma))
+        market = float(no_vig_probability(line["home"], line["away"]))
+        edge = prob - market if np.isfinite(prob) and np.isfinite(market) else None
+        pick = None if not edge else "home" if edge > 0 else "away"
+        return {
+            "handicap_prob": prob if np.isfinite(prob) else None,
+            "market_handicap_prob": market if np.isfinite(market) else None,
+            "hc_edge": edge,
+            "hc_pick": pick,
+        }
 
     def _prediction_three_way(self, pred, header: dict) -> dict:
         """:meth:`_prediction` for a sport with draws: the model's home / draw / away probabilities
@@ -398,6 +436,11 @@ class Snapshot:
                 "winner": winner_side(row[s.target], s.draws),
                 "total": total,
                 "went": total_side(total, _value(row, s.market_total)),
+                **(
+                    {"handicap_covered": cover_side(row[s.target], _value(row, s.market_handicap))}
+                    if has_handicap(s)
+                    else {}
+                ),
             }
         )
 
@@ -599,6 +642,11 @@ class Snapshot:
                     .to_dict()
                     for season, frame in by_season
                 }
+            if "handicap" in summary:
+                summary["handicap_by_season"] = {
+                    int(season): handicap_record(frame, s, thresholds=(0,)).iloc[0].to_dict()
+                    for season, frame in by_season
+                }
             if "totals" in summary:
                 summary["totals_by_season"] = {
                     int(season): totals_record(frame, s, thresholds=(0,))
@@ -627,6 +675,13 @@ class Snapshot:
             summary["over_calibration"] = {
                 name: _calibration(totals[column], over)
                 for name, column in sources.items()
+            }
+        if "handicap" in summary:
+            lined = results.dropna(subset=["handicap_prob", "market_handicap_prob", s.market_handicap])
+            covered = lined[s.target] > lined[s.market_handicap]
+            summary["handicap_calibration"] = {
+                "model": _calibration(lined["handicap_prob"], covered),
+                "market": _calibration(lined["market_handicap_prob"], covered),
             }
         summary["seasons"] = sorted(int(x) for x in results[s.season].unique())
         if s.draws:
@@ -714,7 +769,7 @@ class Snapshot:
             if len(self.results)
             else None
         )
-        pred_columns = ["pred_margin", "win_prob", "draw_prob", "pred_total", "over_prob"]
+        pred_columns = ["pred_margin", "win_prob", "draw_prob", "pred_total", "over_prob", "handicap_prob"]
         frames = []
         for season, date in keys.itertuples(index=False):
             day = rows[(rows[s.season] == season) & (rows[s.date] == date)]
@@ -1126,6 +1181,8 @@ class Snapshot:
                 "split_season": self.view.split_season,
                 "has_spread": bool(self.schema.market_spread) and not self.schema.draws,
                 "draws": bool(self.schema.draws),
+                # a handicap priced like a moneyline (the NHL's puck line), by name
+                "handicap_label": self.view.handicap_label if has_handicap(self.schema) else None,
                 "has_team_map": self.team_map is not None,
                 # what the browser needs to price any line: the model's
                 # residual spreads and how much to trust its disagreements

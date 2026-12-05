@@ -14,6 +14,7 @@ from ..core.io import Table, read_table
 from ..core.process import process
 from ..core.schema import played
 from ..core.sport import BUILTIN_SPORTS, get_sport
+from ..handicap import with_handicap
 from .cache import open_store
 from .equivalent_code import EQUIVALENT_CODE
 from .views import get_view
@@ -372,6 +373,8 @@ def build(
                     rankings[rankings["season"] == s],
                 )
 
+        # the puck line's probabilities (backtests stored before the model gave them included)
+        pool = with_handicap(pool, schema)
         summary = {"seasons": [int(s) for s in seasons], **summarize(pool, schema)}
         meta = {
             "sport": sport,
@@ -390,6 +393,13 @@ def build(
                     if k in ("n", "rmse", "brier")
                 }
                 | {"record": summary.get("totals", {}).get("record", [{}])[0]},
+                **(
+                    {"handicap": {
+                        k: v for k, v in summary["handicap"].items() if k in ("n", "brier", "paired")
+                    } | {"record": summary["handicap"]["record"][0]}}
+                    if "handicap" in summary
+                    else {}
+                ),
             },
             "backtest_cache": {str(s): key for s, key in keys.items()},
         }

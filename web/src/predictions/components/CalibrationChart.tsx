@@ -10,11 +10,13 @@ const ticks = [0, 0.25, 0.5, 0.75, 1];
 // Predicted win probability (x) vs how often those teams won (y); the diagonal is perfect calibration.
 export default function CalibrationChart({ series, event = "win" }: {
   series: { label: string; slot: number; bins: CalibrationBin[] }[];
-  /** What the probability is of: a team winning, or the game going over. */
-  event?: "win" | "over";
+  /** What the probability is of: a team winning, the game going over, or a side covering a handicap. */
+  event?: "win" | "over" | "cover";
 }) {
   const words = event === "over"
     ? { predicted: "Predicted over probability", actual: "Actual over rate", did: "over" }
+    : event === "cover"
+    ? { predicted: "Predicted cover probability", actual: "Actual cover rate", did: "covered" }
     : { predicted: "Predicted win probability", actual: "Actual win rate", did: "won" };
   // drawn at the container's own width (square plot), so text stays 12px
   const box = useRef<HTMLDivElement>(null);

@@ -52,6 +52,7 @@ from .core.io import Table, read_table
 from .core.metrics import evaluate, paired_difference, three_way_scores
 from .core.schema import GameSchema
 from .core.sport import get_sport
+from .handicap import has_handicap
 
 # the ablation table's row for the betting market itself
 MARKET_ROW = "vegas"
@@ -250,8 +251,28 @@ def ablation_table(
                 one["pred_total"] = frame["pred_total"].to_numpy(dtype=float)
                 totals = totals_record(one, schema, thresholds=(0,)).iloc[0]
                 row["ou_pct"] = float(totals["win_pct"])
+            if has_handicap(schema):
+                row |= _handicap_scores(base, frame, schema)
         rows.append(row)
     return pd.DataFrame(rows).set_index("config")
+
+
+def _handicap_scores(base: pd.DataFrame, frame: pd.DataFrame, schema: GameSchema) -> dict:
+    """One configuration on the handicap (the puck line): its Brier minus the
+    market's (no-vig prices) with the 95% CI, and the ROI of betting its side
+    at every disagreement (:func:`runitback.wager.handicap.handicap_record`)."""
+    from .handicap import handicap_summary
+
+    cols = ["pred_margin", "win_prob", "handicap_prob"]
+    one = base.drop(columns=[c for c in cols if c in base]).join(frame[[c for c in cols if c in frame]])
+    summary = handicap_summary(one.reset_index(), schema)
+    if not summary:
+        return {}
+    return {
+        "hc_vs_market": summary["paired"]["d_brier"],
+        "hc_vs_market_ci95": summary["paired"]["d_brier_ci95"],
+        "hc_roi": summary["record"][0]["roi"],
+    }
 
 
 def ablation_table_three_way(
@@ -342,10 +363,13 @@ def format_table(table: pd.DataFrame) -> str:
             return ""
         return f"{value:+.{digits}f} ± {half:.{digits}f}"
 
+    # the handicap (puck line) columns, for a sport that has one
+    hc = "hc_vs_market" in table
     lines = [
         "| config | n | Brier | log loss | RMSE | Δ Brier vs baseline "
-        "| vs market | blend w | edge r | ATS | O/U |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| vs market | blend w | edge r | ATS | O/U |"
+        + (" puck line vs market | puck line ROI |" if hc else ""),
+        "|---|---|---|---|---|---|---|---|---|---|---|" + ("---|---|" if hc else ""),
     ]
     for name, r in table.iterrows():
         cells = [
@@ -361,6 +385,11 @@ def format_table(table: pd.DataFrame) -> str:
             "" if pd.isna(r.get("ats_pct")) else f"{100 * r['ats_pct']:.1f}%",
             "" if pd.isna(r.get("ou_pct")) else f"{100 * r['ou_pct']:.1f}%",
         ]
+        if hc:
+            cells += [
+                pm(r.get("hc_vs_market"), r.get("hc_vs_market_ci95")),
+                "" if pd.isna(r.get("hc_roi")) else f"{100 * r['hc_roi']:+.1f}%",
+            ]
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
 

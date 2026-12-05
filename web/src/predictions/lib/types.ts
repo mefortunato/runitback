@@ -40,6 +40,8 @@ export interface SportInfo {
 	has_spread: boolean;
 	/** Games can end level (football): the pages show home / draw / away. */
 	draws?: boolean;
+	/** The name of a handicap priced like a moneyline, where the sport has one ("Puck line"). */
+	handicap_label?: string | null;
 	/** Whether the model has team embeddings to map (absent: older exports). */
 	has_team_map?: boolean;
 	/** Whether the export has the players page (player values ranked by position). */
@@ -58,6 +60,7 @@ export interface SportInfo {
 		ats?: { win_pct?: number; bets?: number };
 		moneyline?: Partial<BetRow>;
 		totals?: { n?: number; record?: Partial<BetRow> };
+		handicap?: { n?: number; brier?: HandicapSummary['brier']; record?: Partial<BetRow> };
 	} | null;
 }
 
@@ -96,6 +99,22 @@ export interface Prediction {
 	/** Model total minus the line. */
 	total_edge?: number | null;
 	ou_pick?: TotalSide | null;
+	/** The handicap (puck line): P(home covers), the model's and the market's (no-vig). */
+	handicap_prob?: number | null;
+	market_handicap_prob?: number | null;
+	/** Model minus market P(home covers). */
+	hc_edge?: number | null;
+	/** The side whose model probability of covering beats the market's. */
+	hc_pick?: Side | null;
+}
+
+/** A handicap priced like a moneyline (the NHL's puck line). */
+export interface Handicap {
+	/** The line the home team must beat: 1.5 is home −1.5, −1.5 is home +1.5. */
+	line: number;
+	/** American prices of the home and away sides. */
+	home: number;
+	away: number;
 }
 
 export interface GameHeader {
@@ -116,6 +135,8 @@ export interface GameHeader {
 	total_line?: number | null;
 	/** American odds on the over and the under. */
 	total_odds?: { over: number; under: number } | null;
+	/** The handicap and its prices, where the sport has one. */
+	handicap?: Handicap | null;
 }
 
 export interface UpcomingGame extends GameHeader {
@@ -185,6 +206,8 @@ export interface GameResult {
 	/** Combined points. */
 	total?: number | null;
 	went?: TotalSide | 'push' | null;
+	/** Which side covered the handicap. */
+	handicap_covered?: Side | 'push' | null;
 }
 
 export interface Matchup extends GameHeader {
@@ -344,6 +367,21 @@ export interface Performance {
 	totals_by_season?: Record<string, BetRow>;
 	over_calibration?: { model: CalibrationBin[]; market?: CalibrationBin[] };
 	staking?: Partial<Record<Market, StakingSummary>>;
+	handicap?: HandicapSummary;
+	handicap_by_season?: Record<string, BetRow>;
+	handicap_calibration?: { model: CalibrationBin[]; market?: CalibrationBin[] };
+}
+
+/** The handicap (puck line) scored against its own prices. */
+export interface HandicapSummary {
+	n: number;
+	/** Brier score of P(home covers): the model's and the market's (no-vig). */
+	brier: { model: number; market: number };
+	/** Model minus market Brier, with its 95% CI half-width (negative: the model is better). */
+	paired: { d_brier: number; d_brier_ci95: number };
+	/** How often the side giving the goals covered. */
+	favorite_covered: number;
+	record: BetRow[];
 }
 
 export interface RankingSeries {

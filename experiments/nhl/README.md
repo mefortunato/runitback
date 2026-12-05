@@ -416,3 +416,77 @@ about 9,000 ESPN odds requests in one job; if ESPN starts refusing a runner, fet
 Train predictions does for college basketball), and its `values` job runs `runitback nhl download`, `events`,
 `lineups` and `player-values` (1h42 in run 46558698357: one weekly fit at a time, since each needs about 7 GB). One cell locally: `python scripts/wager_arm.py prod_pvc_e4 2025
 --sport nhl --experiment experiments/nhl/wager.yaml` (with `data/nhl/games.csv` and `player_values/nhl/` in place).
+
+## The puck line
+
+The NHL has no point spread. Its handicap is the **puck line**: the favorite gives 1.5 goals (rarely 2.5), and both
+sides are priced like moneylines (favorite −1.5 at about +180, underdog +1.5 at about −220). It is now scored as a
+market of its own in every backtest, the deployed app's Performance page included.
+
+**Setup** (`runitback.wager.handicap`; `GameSchema.market_handicap` / `market_handicap_odds`, the NHL's `puck_line`
+and its two prices from ESPN's odds API).
+- **Model:** P(a side covers) = P(margin > line) from the model itself (`Predictor`'s `handicap_prob`): a normal
+  around its margin with the residual spread fit at training (the rule that prices a point spread's cover), or its
+  score distribution where it predicts one. Nothing from the market goes in, and nothing from the game's own season
+  beyond what the walk-forward already allows.
+- **Market:** the line's two prices with the margin removed (proportional no-vig).
+- **Scores** (`handicap_summary`): Brier of the home side covering, model and market on the same games, the paired
+  difference with its 95% CI, and a betting record: bet the side whose model probability beats the market's by more
+  than 0 / 2 / 5 / 10 points, at the posted price. `ablation_table` adds "puck line vs market" and "puck line ROI"
+  columns for the NHL.
+- **Stored backtests:** seasons cached before this (the app's backtest store) get `handicap_prob` from each
+  season's residual spread recovered from its rows (win prob = Φ(margin / σ)), which is exact for a model without a
+  score distribution (`tests/wager/test_handicap.py`). The served models' predictions are unchanged, so no season is
+  retrained (`EQUIVALENT_CODE`).
+
+**Why not the moneyline.** A first version fit P(win by 2+) as a curve on the market's moneyline win probability. It
+was dropped because **ESPN's archived NHL moneylines before 2024-25 are mostly not two-way prices**:
+
+| season | games with lines | moneyline overround < 1 | puck-line overround < 1 |
+|---|---|---|---|
+| 2020 | 1,211 | 66% | 0% |
+| 2021 | 951 | 99.7% | 0% |
+| 2022 | 1,401 | 99.9% | 0% |
+| 2023 | 1,400 | 100% | 0% |
+| 2024 | 1,398 | 95% | 0% |
+| 2025 | 1,398 | 0% | 0% |
+| 2026 | 1,394 | 0% | 0.1% |
+
+- **What the numbers look like:** both sides are usually plus-money (e.g. 2021-22, WSH vs NYR: DraftKings WSH +120 / NYR +180,
+  while Caesars has −110 / −110). The two sides' implied probabilities sum to about 0.83.
+- **Most likely reading:** a 3-way regulation line with the draw price left out. The missing ~0.22 is about how
+  often an NHL game is tied after 60 minutes, plus the margin.
+- **The puck-line prices are clean** and agree across books.
+- **What this affects (not changed here):**
+  - The NHL's "market" win probability for 2020-2024: the "vs market" column above, the app's Vegas Brier and the
+    moneyline betting record. A blind bet on either side shows about +10% ROI over 2022-2026.
+  - The past-line market tokens of the production model.
+
+**Model-free checks** (one row per game; each season's σ from the seasons before it):
+
+| season | normal on the market's win prob | the puck line's own prices |
+|---|---|---|
+| 2025 | 0.2388 | 0.2375 |
+| 2026 | 0.2152 | 0.2160 |
+
+- The table uses the two seasons with clean moneylines. A normal around the margin that the moneyline implies prices
+  the puck line about as well as the puck line's own prices do.
+- So the model's puck-line probability is mostly its win probability.
+- A model that beats the moneyline should also beat the puck line.
+
+**Elo baseline, 2022-2026** (`runitback-wager nhl backtest --family elo`; a sanity check of the pipeline, not the
+production model):
+
+| season | games | Brier model | Brier market | model − market | ROI, every disagreement |
+|---|---|---|---|---|---|
+| 2022 | 1,379 | 0.2478 | 0.2402 | +0.0076 ± 0.0038 | −6.2% |
+| 2023 | 1,380 | 0.2401 | 0.2350 | +0.0051 ± 0.0036 | −6.5% |
+| 2024 | 1,382 | 0.2348 | 0.2317 | +0.0030 ± 0.0030 | −5.3% |
+| 2025 | 1,379 | 0.2423 | 0.2375 | +0.0047 ± 0.0032 | −9.0% |
+| 2026 | 1,377 | 0.2166 | 0.2160 | +0.0006 ± 0.0028 | −1.3% |
+| all | 6,897 | 0.2363 | 0.2321 | +0.0042 ± 0.0015 | −5.7% |
+
+- The favorite covered −1.5 in 38.5% of games.
+- Elo is worse than the market and loses about the vig (the two prices' overround is 1.04), as it should.
+- **Production model:** its numbers come from the next Train predictions run, which writes them to the app's
+  Performance page and `meta.json`, or from the NHL wager experiment's table.

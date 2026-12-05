@@ -79,7 +79,9 @@ class Predictor(mlflow.pyfunc.PythonModel):
     probability of a win, and there is no ``cover_prob``). A model that
     predicts the total also gets ``pred_total`` and, where the matchup
     carries the market's total line, ``over_prob``; where it carries the
-    market's spread, ``cover_prob`` (P(team covers)). Probabilities of
+    market's spread, ``cover_prob`` (P(team covers)), and where it carries
+    a handicap priced like a moneyline (``schema.market_handicap``, the puck
+    line), ``handicap_prob`` (P(team's margin > the line)). Probabilities of
     covering and of the over leave out a push, and come from the model's
     score distribution when it predicts one (else a normal distribution
     around the prediction, with the residual spread fit at training).
@@ -141,6 +143,9 @@ class Predictor(mlflow.pyfunc.PythonModel):
         if schema.market_spread and schema.market_spread in out and not schema.draws:
             line = out[schema.market_spread].to_numpy(dtype=float)
             out["cover_prob"] = win_probability(margin - line, self.sigma)
+        if schema.market_handicap and schema.market_handicap in out and not schema.draws:
+            line = out[schema.market_handicap].to_numpy(dtype=float)
+            out["handicap_prob"] = win_probability(margin - line, self.sigma)
         if "total" in forward:
             total = (np.asarray(forward["total"]) + np.asarray(backward["total"])) / 2
             out["pred_total"] = total
@@ -173,6 +178,9 @@ class Predictor(mlflow.pyfunc.PythonModel):
         if schema.market_spread and schema.market_spread in out and not schema.draws:
             line = out[schema.market_spread].to_numpy(dtype=float)
             out["cover_prob"] = beyond(pmf, values, line)
+        if schema.market_handicap and schema.market_handicap in out and not schema.draws:
+            line = out[schema.market_handicap].to_numpy(dtype=float)
+            out["handicap_prob"] = beyond(pmf, values, line)
         if "total_pmf" in forward:
             totals = forward["total_values"]
             total = (forward["total_pmf"] + backward["total_pmf"]) / 2

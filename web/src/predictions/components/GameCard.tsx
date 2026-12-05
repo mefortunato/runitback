@@ -9,8 +9,8 @@ import TeamBadge from "./TeamBadge";
 import WinProbBar from "./WinProbBar";
 import s from "./GameCard.module.css";
 
-export default function GameCard({ game: built, sport, odds = null, hasSpread = true }: {
-  game: UpcomingGame; sport: string; odds?: GameOdds | null; hasSpread?: boolean;
+export default function GameCard({ game: built, sport, odds = null, hasSpread = true, handicapLabel = null }: {
+  game: UpcomingGame; sport: string; odds?: GameOdds | null; hasSpread?: boolean; handicapLabel?: string | null;
 }) {
   // current sportsbook lines, when the site has them, replace the ones it was built with; the
   // picks follow the lines
@@ -30,7 +30,7 @@ export default function GameCard({ game: built, sport, odds = null, hasSpread = 
       </div>
       <SpreadChart home={game.home} away={game.away} spread={game.spread} model={prediction.margin} goals={prediction.draw_prob != null} />
       <WinProbBar home={game.home} away={game.away} probability={prediction.win_prob} draw={prediction.draw_prob ?? null} />
-      <MarketTable game={game} prediction={prediction} hasSpread={hasSpread} />
+      <MarketTable game={game} prediction={prediction} hasSpread={hasSpread} handicapLabel={handicapLabel} />
       {odds && (
         <div className={`${s.lines} muted small`}>
           Lines from {odds.books.length} book{odds.books.length === 1 ? "" : "s"}, {age(odds.updated)}

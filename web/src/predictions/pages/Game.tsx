@@ -102,7 +102,7 @@ export default function Game({ info, gameId }: { info: SportInfo; gameId: string
             <TotalChart line={game.total_line} model={prediction?.total ?? null} result={result?.total ?? null} goals={info.draws} />
           </div>
         )}
-        <MarketTable game={game} prediction={prediction} result={result} hasSpread={info.has_spread} />
+        <MarketTable game={game} prediction={prediction} result={result} hasSpread={info.has_spread} handicapLabel={info.handicap_label} />
       </div>
       {lineups && edits && basePrediction && prediction && (
         <div className="section">
