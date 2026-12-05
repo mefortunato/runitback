@@ -29,9 +29,9 @@
 # Lines come from The Odds API (ODDS_API_KEY secret; no game within 8 days: no request). The
 # schedule fits its free tier's 150 requests a month: about 23 runs a week in season, more on
 # game days (times in UTC, before each Eastern kickoff window). Without the key the previous
-# export's lines carry over. NBA lines (about 3 requests each) are fetched only by the daily
-# run and by manual runs, so the extra cost is about 30 requests a month; the other runs carry
-# the NBA's previous lines over.
+# export's lines carry over. NBA and NHL lines (about 3 and 2 requests each: the NHL has no
+# spread market) are fetched only by the daily run and by manual runs, so the extra cost is
+# about 30 requests a month each; the other runs carry their previous lines over.
 #
 # Each sport runs in its own job, at the same time (the run takes as long as its slowest sport, not
 # all of them in turn): `plan` lists the sports the webdata has and fetches the published data once;
@@ -265,9 +265,9 @@ jobs:
           SPORT: ${{ matrix.sport }}
         run: |
           odds="{nfl: oddsapi, cfb: espn}"
-          # NBA lines: the daily run and manual runs only (The Odds API's monthly quota)
+          # NBA and NHL lines: the daily run and manual runs only (The Odds API's monthly quota)
           if [ -z "$SCHEDULE" ] || [ "$SCHEDULE" = "17 10 * * *" ]; then
-            odds="{nfl: oddsapi, nba: oddsapi, cfb: espn}"
+            odds="{nfl: oddsapi, nba: oddsapi, nhl: oddsapi, cfb: espn}"
           fi
           runitback-wager web export --data_dir webdata --output_dir out --sports "[$SPORT]" \
             --refresh true --require_refresh false --odds "$odds" \
