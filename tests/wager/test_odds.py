@@ -278,3 +278,18 @@ def webdata_for_odds(tmp_path_factory):
         max_epochs=1,
     )
     return out
+
+
+def test_refresh_drops_live_lines_of_games_under_way():
+    # 19:00 UTC: DAL @ ATL (18:00) is under way, BUF @ KC (01:20) is not
+    provider, _ = nfl_lines()
+    now = datetime.datetime(2024, 11, 3, 19, tzinfo=datetime.timezone.utc)
+    pregame = {"t": "2024-11-03T12:00:00+00:00", "spread": -3.0, "total": 50.0}
+    previous = {"games": {"2024_09_DAL_ATL": {"consensus": {"spread": -3.0},
+                                             "history": [pregame]}}}  # fmt: skip
+    odds = refresh_odds(provider, CARDS, previous, now=now)
+    # the started game keeps its pre-game entry as published; the other is refreshed
+    assert odds["games"]["2024_09_DAL_ATL"] == previous["games"]["2024_09_DAL_ATL"]
+    assert odds["games"]["2024_09_BUF_KC"]["updated"] == now.isoformat(timespec="seconds")
+    # without a pre-game entry a started game has none (the site keeps its built line)
+    assert "2024_09_DAL_ATL" not in refresh_odds(provider, CARDS, None, now=now)["games"]
