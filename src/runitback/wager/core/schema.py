@@ -42,6 +42,14 @@ class GameSchema:
             models that predict it can be scored against ``market_total``.
         market_total: The market's over/under line.
         market_total_odds: ``(over, under)`` American odds on the total.
+        market_handicap: A fixed handicap priced like a moneyline (hockey's
+            puck line, baseball's run line), as the line ``team`` must beat:
+            ``team`` covers when its margin is above it (1.5: ``team`` -1.5;
+            -1.5: ``team`` +1.5). Scored by
+            :func:`runitback.wager.backtest.handicap_summary`; a sport with a
+            point spread uses ``market_spread`` instead.
+        market_handicap_odds: ``(team, opponent)`` American prices of the
+            handicap's two sides.
         draws: The sport has three outcomes (win, draw, loss), as football
             does: models and the backtest also produce and score a draw
             probability (``draw_prob``), and the market's three prices
@@ -82,6 +90,8 @@ class GameSchema:
     total: str | None = None
     market_total: str | None = None
     market_total_odds: tuple[str, str] | None = None
+    market_handicap: str | None = None
+    market_handicap_odds: tuple[str, str] | None = None
     draws: bool = False
     market_draw: str | None = None
     market_average: tuple[str, str, str] | None = None

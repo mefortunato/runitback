@@ -35,7 +35,8 @@ export default function Recent({ info, season, date }: { info: SportInfo; season
     out.push({ label: "Picked the winner", model: `${record(w.model)} (${rate(w.model)})`,
       vegas: w.market ? `${record(w.market)} (${rate(w.market)})` : "—", better: w.market ? w.model.wins > w.market.wins : null });
     const bets: [string, MarketRecord | null][] = [
-      ["Against the spread", info.has_spread ? sum.spread : null], ["Moneyline", sum.moneyline], ["Over/under", sum.total]];
+      ["Against the spread", info.has_spread ? sum.spread : null], ["Moneyline", sum.moneyline], ["Over/under", sum.total],
+      [info.handicap_label || "Handicap", info.handicap_label ? sum.handicap : null]];
     for (const [label, r] of bets) {
       if (r) out.push({ label, model: `${record(r)} (${rate(r)})`, vegas: "", better: null, note: unitsLabel(r.units) });
     }
@@ -115,7 +116,7 @@ export default function Recent({ info, season, date }: { info: SportInfo; season
             ))}
           </div>
           <p className={cx("muted small", s.note)}>
-            Records are the model's picks at the lines the games closed at (spread and over/under at −110, moneyline at the
+            Records are the model's picks at the lines the games closed at (spread and over/under at −110, moneyline{info.handicap_label ? ` and ${info.handicap_label.toLowerCase()}` : ""} at the
             posted odds); the units column is the profit from 1 unit on each.
             {replayed && " Predictions are the model's before each game: replayed with each team's state built from earlier games only, by a model not trained on this season."}
             {backtested && " Games from backtested seasons use the walk-forward backtest's predictions."}
@@ -155,7 +156,7 @@ export default function Recent({ info, season, date }: { info: SportInfo; season
                 </p>
               )}
               <div className={s.games}>
-                {games.map((g) => <PlayedGameCard key={g.game_id} game={g} sport={info.sport} hasSpread={info.has_spread} />)}
+                {games.map((g) => <PlayedGameCard key={g.game_id} game={g} sport={info.sport} hasSpread={info.has_spread} handicapLabel={info.handicap_label} />)}
               </div>
             </>
           )}

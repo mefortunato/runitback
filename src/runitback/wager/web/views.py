@@ -147,6 +147,8 @@ class SportView:
             before every date. For sports with hundreds of teams and a game
             day most days, where rating every pair of teams before each
             date is the most expensive part of a backtest.
+        handicap_label: What the schema's ``market_handicap`` is called on
+            the site (the NHL's "Puck line").
     """
 
     sport: str
@@ -164,6 +166,7 @@ class SportView:
     recent_dates: int = 4
     split_season: bool = False
     ranking_every: int | None = None
+    handicap_label: str = "Handicap"
 
 
 BUILTIN_VIEWS = ("nfl", "cfb", "nba", "cbb", "wnba", "wcbb", "nhl", "mlb", "epl")

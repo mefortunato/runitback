@@ -185,7 +185,8 @@ def parse_odds(data: dict) -> dict:
     favored; ESPN's ``spread`` is the home handicap), with both sides' spread
     prices; ``total_line`` with the over / under prices; both moneylines.
     Each market comes from the most preferred book that has it, its prices
-    from the same book. (In hockey and baseball the spread is the puck or
+    from the same book; the moneylines from the most preferred book whose two
+    prices are a two-way market (:func:`_two_way_moneyline`). (In hockey and baseball the spread is the puck or
     run line, a handicap of 1.5 goals or runs priced like a moneyline.)
 
     ``home_team_id`` is the ESPN id of the team the odds call home, where
@@ -220,18 +221,49 @@ def parse_odds(data: dict) -> dict:
                 "total_provider": item["provider"]["name"],
             }
             break
+    if (moneyline := _two_way_moneyline(books)) is not None:
+        home, away, provider = moneyline
+        out |= {"moneyline": home, "opp_moneyline": away, "moneyline_provider": provider}
+    return {k: (None if isinstance(v, float) and np.isnan(v) else v)
+            for k, v in out.items()}  # fmt: skip
+
+
+# A two-way market's implied probabilities add up to 1 plus the book's margin. Below this the two
+# prices are not one market: in hockey, books such as DraftKings, Bet365 and Unibet post the
+# 60-minute three-way line (home / tie after regulation / away) as their moneylines through
+# 2023-24, and ESPN keeps two of its three prices (a sum of about 0.83; experiments/nhl/README.md).
+TWO_WAY_SUM = (0.995, 1.15)
+# -110 / -110 is a real pick'em, or a placeholder: with another two-way book this far from even, the
+# next book's prices are used instead.
+PLACEHOLDER = (-110.0, -110.0)
+PLACEHOLDER_GAP = 0.05
+
+
+def _implied(odds: float) -> float:
+    return 100 / (odds + 100) if odds > 0 else -odds / (100 - odds)
+
+
+def _two_way_moneyline(books: list[dict]) -> tuple[float, float, str] | None:
+    """``(home, away, provider)``: the moneylines of the most preferred book
+    whose two prices form a two-way market (:data:`TWO_WAY_SUM`), passing
+    over a -110 / -110 pair that another such book contradicts."""
+    valid = []
     for item in books:
         home = _moneyline((item.get("homeTeamOdds") or {}).get("moneyLine"))
         away = _moneyline((item.get("awayTeamOdds") or {}).get("moneyLine"))
-        if np.isfinite(home) and np.isfinite(away):
-            out |= {
-                "moneyline": home,
-                "opp_moneyline": away,
-                "moneyline_provider": item["provider"]["name"],
-            }
-            break
-    return {k: (None if isinstance(v, float) and np.isnan(v) else v)
-            for k, v in out.items()}  # fmt: skip
+        if not (np.isfinite(home) and np.isfinite(away)):
+            continue
+        total = _implied(home) + _implied(away)
+        if TWO_WAY_SUM[0] <= total <= TWO_WAY_SUM[1]:
+            valid.append((home, away, item["provider"]["name"], _implied(home) / total))
+    if not valid:
+        return None
+    real = [v for v in valid if (v[0], v[1]) != PLACEHOLDER]
+    if (valid[0][0], valid[0][1]) == PLACEHOLDER and any(
+        abs(v[3] - 0.5) > PLACEHOLDER_GAP for v in real
+    ):
+        return real[0][:3]
+    return valid[0][:3]
 
 
 def _team_id(side: dict | None) -> int | None:
@@ -279,15 +311,18 @@ def season_lines(
     fetch: Callable[[str], dict],
     workers: int = 8,
     bulk: Callable[[list[str]], dict[str, dict]] | None = None,
+    cache_name: str = "odds_{season}.json",
 ) -> dict[str, dict]:
     """``{game_id: lines}`` for a season's finished games (cached) and the
     given upcoming ones (fetched every time), ``fetch``-ed by game id.
 
     With ``bulk``, finished games come from ``bulk(game_ids)`` first
     (``{game_id: lines}``); the ones it leaves out are ``fetch``-ed, and
-    cached, like any other.
+    cached, like any other. ``cache_name`` names the season's cache file: a
+    sport whose cached lines were parsed by older rules gives a new one, so
+    they are fetched again.
     """
-    name = f"odds_{season}.json"
+    name = cache_name.format(season=season)
     cached = cache.read_json(name)
     missing = [g for g in final_ids if g not in cached]
     if bulk is not None:

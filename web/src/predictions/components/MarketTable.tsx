@@ -11,9 +11,11 @@ interface Row {
 }
 
 // One row per market: the line, the model's number, its pick and, once played, how the market
-// finished. Sports without a point spread (hockey, baseball) have no spread row.
-export default function MarketTable({ game, prediction, result = null, hasSpread = true }: {
+// finished. Sports without a point spread (hockey, baseball) have no spread row; hockey has a
+// puck-line row instead (a 1.5-goal handicap priced like a moneyline: `handicapLabel`).
+export default function MarketTable({ game, prediction, result = null, hasSpread = true, handicapLabel = "Handicap" }: {
   game: GameHeader; prediction: Prediction | null; result?: GameResult | null; hasSpread?: boolean;
+  handicapLabel?: string | null;
 }) {
   const graded = (pick: string | null | undefined, outcome: string | null | undefined) =>
     !result || !pick || !outcome || outcome === "push" ? null : pick === outcome;
@@ -59,6 +61,27 @@ export default function MarketTable({ game, prediction, result = null, hasSpread
         ? `${pickLabel(p.ml_pick, game.home, game.away)} ${americanOdds(ml[p.ml_pick])} (+${pct(Math.abs(p.ml_edge), 1)})` : "—",
       result: result ? (result.winner === "push" || result.winner === "draw" ? "Tie" : result.winner ? `${team(result.winner).team} won` : "—") : null,
       hit: graded(p?.ml_pick, result?.winner),
+    });
+  }
+  const hc = game.handicap;
+  if (hc) {
+    // the side giving the goals (the home team when its line is above zero), as the market lists it
+    const giver: Side = hc.line > 0 ? "home" : "away";
+    const sideLabel = (side: Side) =>
+      `${team(side).team} ${(side === "home") === hc.line > 0 ? "−" : "+"}${Math.abs(hc.line)}`;
+    const vegasGiver = prob(p?.market_handicap_prob, giver);
+    const modelGiver = prob(p?.handicap_prob, giver);
+    rows.push({
+      market: handicapLabel || "Handicap",
+      vegas: `${sideLabel(giver)} ${americanOdds(hc[giver])}${vegasGiver === null ? "" : ` (${pct(vegasGiver)})`}`,
+      model: modelGiver === null ? "—" : `${sideLabel(giver)} ${pct(modelGiver)}`,
+      pick: p?.hc_pick && p.hc_edge != null
+        ? `${sideLabel(p.hc_pick)} ${americanOdds(hc[p.hc_pick])} (+${pct(Math.abs(p.hc_edge), 1)})` : "—",
+      result: result
+        ? result.handicap_covered === "home" || result.handicap_covered === "away"
+          ? `${sideLabel(result.handicap_covered)} covered` : result.handicap_covered === "push" ? "Push" : "—"
+        : null,
+      hit: graded(p?.hc_pick, result?.handicap_covered),
     });
   }
   if (game.total_line != null || p?.total != null) {
