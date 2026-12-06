@@ -391,6 +391,9 @@ def fetch_season(
             [to_espn[g] for g in soon],
             cache,
             lambda g: espn.fetch_odds("hockey", "nhl", g),
+            # v2: two-way moneylines only (espn._two_way_moneyline); lines cached before are
+            # fetched again, as their moneylines were often the three-way regulation line's
+            cache_name="odds_v2_{season}.json",
         )
         lines = espn.event_lines(to_espn, by_espn, events)
     return schedule, reports, lines

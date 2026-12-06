@@ -231,3 +231,43 @@ def test_web_schedule_becomes_stats_records(monkeypatch, tmp_path):
     assert list(games["home_team"]) == ["UTA", "TOR", "BOS"]
     assert list(games["completed"]) == [True, True, False]
     assert games["start_date"].iloc[0] == "2024-10-08T23:00Z"
+
+
+def odds_item(book, home_ml, away_ml):
+    return {"provider": {"name": book},
+            "homeTeamOdds": {"moneyLine": home_ml}, "awayTeamOdds": {"moneyLine": away_ml}}  # fmt: skip
+
+
+def test_moneylines_skip_three_way_regulation_prices():
+    """DraftKings' NHL "moneylines" through 2023-24 are two of the 60-minute three-way line's prices
+    (both plus money, implied sum ~0.83): the next book with a two-way market is used (2021-22,
+    WSH vs NYR, as ESPN serves it)."""
+    from runitback.wager import espn
+
+    odds = espn.parse_odds({"items": [
+        odds_item("DraftKings", 120, 180),
+        odds_item("Bet365", 135, 155),
+        odds_item("Caesars Sportsbook", -110, -110),
+        odds_item("MGM", -115, -105),
+    ]})  # fmt: skip
+    # Caesars' -110 / -110 is a real pick'em here: MGM agrees the game is close to even
+    assert (odds["moneyline"], odds["opp_moneyline"]) == (-110, -110)
+    assert odds["moneyline_provider"] == "Caesars Sportsbook"
+    # only three-way prices: no moneyline at all, rather than wrong ones
+    assert "moneyline" not in espn.parse_odds({"items": [odds_item("DraftKings", 120, 180)]})
+    # a two-way first choice is kept as before
+    clean = espn.parse_odds({"items": [odds_item("DraftKings", -150, 130), odds_item("MGM", -140, 120)]})
+    assert (clean["moneyline"], clean["moneyline_provider"]) == (-150, "DraftKings")
+
+
+def test_placeholder_pick_em_gives_way_to_a_book_that_disagrees():
+    from runitback.wager import espn
+
+    odds = espn.parse_odds({"items": [
+        odds_item("DraftKings", 125, 210),
+        odds_item("ESPN BET", -110, -110),
+        odds_item("Caesars Sportsbook", 118, -140),
+        odds_item("MGM", 115, -135),
+    ]})  # fmt: skip
+    assert (odds["moneyline"], odds["opp_moneyline"], odds["moneyline_provider"]) == (
+        118, -140, "Caesars Sportsbook")  # fmt: skip

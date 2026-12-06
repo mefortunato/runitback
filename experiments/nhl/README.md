@@ -335,6 +335,9 @@ but its "vs market" numbers were meaningless. Everything below is from the rerun
 
 ### Wager performance
 
+> **Scored on the old moneylines.** These tables predate the moneyline fix (see "The moneylines: three-way prices,
+> fixed" below): for 2022-2024 the market column and the past-line tokens came from three-way regulation prices.
+
 Paired Brier difference vs the baseline (negative is better) ± 95% CI half-width; a config passes when the CI's upper
 end is at most 0 ("not significantly worse"). "vs market": Brier minus the closing moneyline's (no-vig), ± 95% CI.
 
@@ -440,27 +443,8 @@ and its two prices from ESPN's odds API).
   retrained (`EQUIVALENT_CODE`).
 
 **Why not the moneyline.** A first version fit P(win by 2+) as a curve on the market's moneyline win probability. It
-was dropped because **ESPN's archived NHL moneylines before 2024-25 are mostly not two-way prices**:
-
-| season | games with lines | moneyline overround < 1 | puck-line overround < 1 |
-|---|---|---|---|
-| 2020 | 1,211 | 66% | 0% |
-| 2021 | 951 | 99.7% | 0% |
-| 2022 | 1,401 | 99.9% | 0% |
-| 2023 | 1,400 | 100% | 0% |
-| 2024 | 1,398 | 95% | 0% |
-| 2025 | 1,398 | 0% | 0% |
-| 2026 | 1,394 | 0% | 0.1% |
-
-- **What the numbers look like:** both sides are usually plus-money (e.g. 2021-22, WSH vs NYR: DraftKings WSH +120 / NYR +180,
-  while Caesars has −110 / −110). The two sides' implied probabilities sum to about 0.83.
-- **Most likely reading:** a 3-way regulation line with the draw price left out. The missing ~0.22 is about how
-  often an NHL game is tied after 60 minutes, plus the margin.
-- **The puck-line prices are clean** and agree across books.
-- **What this affects (not changed here):**
-  - The NHL's "market" win probability for 2020-2024: the "vs market" column above, the app's Vegas Brier and the
-    moneyline betting record. A blind bet on either side shows about +10% ROI over 2022-2026.
-  - The past-line market tokens of the production model.
+was dropped because **ESPN's archived NHL moneylines before 2024-25 were mostly not two-way prices**, as the games
+table first read them. That is now fixed ("The moneylines" below), but the puck line doesn't need the moneyline either way.
 
 **Model-free checks** (one row per game; each season's σ from the seasons before it):
 
@@ -490,3 +474,49 @@ production model):
 - Elo is worse than the market and loses about the vig (the two prices' overround is 1.04), as it should.
 - **Production model:** its numbers come from the next Train predictions run, which writes them to the app's
   Performance page and `meta.json`, or from the NHL wager experiment's table.
+
+## The moneylines: three-way prices, fixed
+
+**What was wrong.** Through 2023-24, the books ESPN lists first for the NHL (DraftKings, Bet365, Unibet, Holland
+Casino, Titanbets) put the **60-minute three-way line** in the moneyline field: home win in regulation / tie after
+regulation / away win in regulation. ESPN keeps only two of its three prices, and the games table took them as the
+moneyline.
+
+- **What the prices look like:** both sides plus money (2021-22, WSH vs NYR: DraftKings WSH +120 / NYR +180). The two
+  implied probabilities add up to about 0.83.
+- **NHL games don't end tied** (the shootout since 2005-06). The "tie" is a game level after 60 minutes, about 22% of
+  games: the missing ~0.17 plus a three-way margin.
+- **The prices track regulation wins, not wins.** On the broken games:
+
+| home price's implied prob | home won in regulation | home won |
+|---|---|---|
+| 0.33 | 0.30 | 0.40 |
+| 0.48 | 0.43 | 0.55 |
+| 0.66 | 0.63 | 0.75 |
+
+**The fix** (`espn._two_way_moneyline`). The moneylines come from the most preferred book whose two prices are a
+two-way market: implied probabilities adding up to 0.995-1.15.
+- **Placeholders:** a −110 / −110 pair is passed over when another two-way book is more than 5 points from even. It
+  is usually a real pick'em, but sometimes a placeholder (ESPN BET −110 / −110 while Caesars had +118 / −140).
+- **Who supplies the moneyline now:** Caesars (2020-2022), ESPN BET (2023-2025), DraftKings and ESPN BET (2026).
+  Caesars, MGM, Westgate and ESPN BET had two-way prices in all 60 broken games sampled.
+- **Re-download:** the NHL's odds cache moved to `odds_v2_<season>.json`, so lines parsed by the old rule are fetched
+  again.
+- **No modeled ties needed:** converting the three-way prices to a win probability would need the missing tie price,
+  and every season has a book with real two-way prices.
+
+| season | games | overround (median), before → after | blind bet on both sides, ROI before → after | market Brier before → after |
+|---|---|---|---|---|
+| 2020 | 1,212 | 0.816 → 1.036 | +16.8% → −2.8% | 0.2448 → 0.2436 |
+| 2021 | 952 | 0.812 → 1.035 | +22.8% → −4.5% | 0.2319 → 0.2319 |
+| 2022 | 1,401 | 0.829 → 1.036 | +19.9% → −4.9% | 0.2253 → 0.2260 |
+| 2023 | 1,400 | 0.836 → 1.041 | +21.0% → −4.4% | 0.2328 → 0.2323 |
+| 2024 | 1,400 | 0.852 → 1.040 | +16.6% → −4.7% | 0.2321 → 0.2321 |
+| 2025 | 1,398 | 1.040 (unchanged) | −4.6% | 0.2325 |
+| 2026 | 1,394 | 1.043 (unchanged) | −3.4% | 0.2439 |
+
+- **The market's Brier score barely moves:** the three-way prices still ranked teams nearly as well, once rescaled.
+- **The prices change a lot.** The moneyline betting records were wrong before the fix: a blind bet "won" about 20%.
+  So were the past-line market tokens the production model learns from.
+- **Retrain:** the NHL's backtest seasons are rerun (no `EQUIVALENT_CODE` entry for the NHL). The H6 tables above
+  were scored on the old lines and are redone by the NHL wager experiment run.
