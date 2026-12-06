@@ -13,6 +13,8 @@ margin).
 
 History carries over between refreshes: pass the previous ``odds.json``
 (the deployed site's) and its points are kept for games still upcoming.
+Lines of games that have already started are in-game prices, so a refresh
+drops them and those games keep their last pre-game lines.
 """
 
 from __future__ import annotations
@@ -255,6 +257,12 @@ def refresh_odds(
     except Exception as error:
         logger.warning("odds fetch from %s failed: %s", provider.name, error)
         return previous
+    # a game under way is quoted live (e.g. +1200 / -5000 late in a hockey game): it keeps
+    # its last pre-game line from ``previous``, or the one the site was built with
+    started = pd.to_datetime(lines["commence"], utc=True) <= pd.Timestamp(now)
+    if started.any():
+        logger.info("%d live lines of games under way dropped", int(started.sum()))
+        lines = lines[~started]
     return build_odds(
         lines,
         cards,
