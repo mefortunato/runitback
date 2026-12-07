@@ -273,17 +273,23 @@ prediction the right way?
 
 **Short answer: prod_pvc_e4 passes the promotion bar on both markets, and the swap test passes at every position.**
 Over 2022–2026 (6,990 games with a moneyline, 6,843 with a total), `prod_pvc_e4` vs `prod_e4`:
-- **Moneyline:** **−0.0005 ± 0.0005** Brier. Its CI just touches 0.
-- **Total:** **−0.0002 ± 0.0003**. Within the noise, and not worse.
-- **By season:** better in 2022–2025, +0.0005 on the moneyline in 2026.
+- **Moneyline:** **−0.0006 ± 0.0004** Brier. Its CI clears 0.
+- **Total:** **−0.0003 ± 0.0003**. Within the noise, and not worse.
+- **By season:** better in 2022–2025 (2025 by −0.0000), +0.0004 on the moneyline in 2026.
 
-The players close about a sixth of the model's gap to the market on the moneyline: +0.0038 → +0.0032 Brier over the
-closing line's 0.2333, with the edge correlation 0.013 → 0.023. Every one of the 12 swaps (F, D and G × best / worst /
-replacement / out) moves the 2026 margin and win probability the same way as the value in 100% of games.
+The players close about a sixth of the model's gap to the market on the moneyline: +0.0039 → +0.0033 Brier over the
+closing line's 0.2334. On the puck line the gap goes +0.0039 → +0.0034 (ROI betting every disagreement −4.9% →
+−4.4%, about the vig). Every one of the 12 swaps (F, D and G × best / worst / replacement / out) moves the 2026
+margin and win probability the same way as the value in 100% of games.
 
-Knowing the confirmed starting goalie (`prod_pvc_actual_e4`, H3's leak) is worth a little more on the moneyline:
-−0.0007 ± 0.0004, and −0.0014 ± 0.0010 where the lineup moved. That is what a live starting-goalie feed could add.
-Results are from run [46874456462](https://github.com/mefortunato/runitback/actions/runs/46874456462).
+Knowing the confirmed starting goalie (`prod_pvc_actual_e4`, H3's leak) is worth about the same on the moneyline
+(−0.0006 ± 0.0004), and more where the lineup moved (−0.0011 ± 0.0010 vs −0.0007 ± 0.0011). That is what a live
+starting-goalie feed could add.
+
+Results are from run [47696443989](https://github.com/mefortunato/runitback/actions/runs/47696443989), on the
+two-way moneylines ("The moneylines: three-way prices, fixed" below). The earlier run on the three-way prices,
+[46874456462](https://github.com/mefortunato/runitback/actions/runs/46874456462), had nearly the same paired deltas
+(moneyline −0.0005 ± 0.0005, total −0.0002 ± 0.0003), so the conclusion holds.
 
 **The first run had the market's moneylines on the wrong team.** That was #116's line orientation compared ESPN's
 team ids with the NHL's own; #121 fixed it. Run 46558698357 trained every arm on the flipped moneylines (market
@@ -335,9 +341,6 @@ but its "vs market" numbers were meaningless. Everything below is from the rerun
 
 ### Wager performance
 
-> **Scored on the old moneylines.** These tables predate the moneyline fix (see "The moneylines: three-way prices,
-> fixed" below): for 2022-2024 the market column and the past-line tokens came from three-way regulation prices.
-
 Paired Brier difference vs the baseline (negative is better) ± 95% CI half-width; a config passes when the CI's upper
 end is at most 0 ("not significantly worse"). "vs market": Brier minus the closing moneyline's (no-vig), ± 95% CI.
 
@@ -345,27 +348,39 @@ end is at most 0 ("not significantly worse"). "vs market": Brier minus the closi
 
 | config | moneyline Brier | Δ moneyline | vs market | total Brier | Δ total | margin RMSE |
 |---|---|---|---|---|---|---|
-| `prod_e4` | 0.2371 | | +0.0038 ± 0.0013 | 0.2521 | | 2.54 |
-| `prod_pvc_e4` | 0.2366 | **−0.0005 ± 0.0005** | +0.0032 ± 0.0013 | 0.2519 | **−0.0002 ± 0.0003** | 2.54 |
-| `prod_pvc_actual_e4` (leak) | 0.2364 | −0.0007 ± 0.0004 | +0.0031 ± 0.0012 | 0.2518 | −0.0003 ± 0.0003 | 2.54 |
-| market (closing line) | 0.2333 | | | | | 2.52 |
+| `prod_e4` | 0.2373 | | +0.0039 ± 0.0011 | 0.2522 | | 2.55 |
+| `prod_pvc_e4` | 0.2367 | **−0.0006 ± 0.0004** | +0.0033 ± 0.0011 | 0.2519 | **−0.0003 ± 0.0003** | 2.54 |
+| `prod_pvc_actual_e4` (leak) | 0.2366 | −0.0006 ± 0.0004 | +0.0033 ± 0.0010 | 0.2520 | −0.0001 ± 0.0003 | 2.54 |
+| market (closing line) | 0.2334 | | | | | 2.52 |
+
+**Puck line** (`handicap_summary`, the same games; "vs market": the model's cover-probability Brier minus the
+puck line's no-vig prices', ± 95% CI; ROI: bet every disagreement at the posted price):
+
+| config | puck line vs market | ROI | O/U record |
+|---|---|---|---|
+| `prod_e4` | +0.0039 ± 0.0013 | −4.9% | 51.3% |
+| `prod_pvc_e4` | +0.0034 ± 0.0013 | −4.4% | 51.4% |
+| `prod_pvc_actual_e4` (leak) | +0.0033 ± 0.0013 | −5.0% | 51.5% |
+
+The puck-line gap to the market is the moneyline's, as the model-free checks below predict, and the bets lose about
+the vig. Neither the model nor the players beat the closing line.
 
 **1 seed vs `prod`:**
 
 | config | moneyline Brier | Δ moneyline | total Brier | Δ total |
 |---|---|---|---|---|
-| `prod` | 0.2371 | | 0.2526 | |
-| `prod_pvc` | 0.2366 | −0.0005 ± 0.0007 | 0.2521 | −0.0005 ± 0.0005 |
+| `prod` | 0.2374 | | 0.2525 | |
+| `prod_pvc` | 0.2367 | −0.0007 ± 0.0006 | 0.2519 | −0.0006 ± 0.0004 |
 
 **Moneyline Δ Brier by season:**
 
 | season | `prod_pvc_e4` | `prod_pvc_actual_e4` | `prod_pvc` (1 seed) |
 |---|---|---|---|
-| 2022 | −0.0017 | −0.0017 | −0.0017 |
-| 2023 | −0.0010 | −0.0011 | −0.0020 |
-| 2024 | −0.0003 | −0.0004 | −0.0001 |
-| 2025 | −0.0001 | −0.0004 | +0.0001 |
-| 2026 | +0.0005 | +0.0003 | +0.0010 |
+| 2022 | −0.0018 | −0.0018 | −0.0018 |
+| 2023 | −0.0008 | −0.0010 | −0.0017 |
+| 2024 | −0.0007 | −0.0006 | −0.0005 |
+| 2025 | −0.0000 | −0.0002 | +0.0002 |
+| 2026 | +0.0004 | +0.0005 | +0.0005 |
 
 The gain shrinks season by season. 2026 is the only season that gets worse, and it's within one season's noise; it
 is also when the release's xG scale changed (2025+, see Next steps).
@@ -375,10 +390,10 @@ the sum of |change| in projected-lineup value, `steady` = the bottom half):
 
 | market | config | all | rotation_moved | steady |
 |---|---|---|---|---|
-| moneyline | `prod_pvc_e4` | −0.0005 ± 0.0005 (6,990) | −0.0008 ± 0.0011 (2,022) | −0.0002 ± 0.0005 (3,234) |
-| moneyline | `prod_pvc_actual_e4` | −0.0007 ± 0.0004 | −0.0014 ± 0.0010 | −0.0002 ± 0.0005 |
-| total | `prod_pvc_e4` | −0.0002 ± 0.0003 (6,843) | −0.0001 ± 0.0006 (1,981) | −0.0001 ± 0.0005 (3,160) |
-| total | `prod_pvc_actual_e4` | −0.0003 ± 0.0003 | −0.0002 ± 0.0006 | −0.0002 ± 0.0005 |
+| moneyline | `prod_pvc_e4` | −0.0006 ± 0.0004 (6,990) | −0.0007 ± 0.0011 (2,030) | −0.0003 ± 0.0004 (3,232) |
+| moneyline | `prod_pvc_actual_e4` | −0.0006 ± 0.0004 | −0.0011 ± 0.0010 | −0.0003 ± 0.0004 |
+| total | `prod_pvc_e4` | −0.0003 ± 0.0003 (6,843) | −0.0005 ± 0.0006 (1,991) | −0.0002 ± 0.0004 (3,158) |
+| total | `prod_pvc_actual_e4` | −0.0001 ± 0.0003 | −0.0002 ± 0.0006 | −0.0001 ± 0.0004 |
 
 The moneyline gain sits where the lineup moved, and most of all with the actual starter: the starting goalie is the
 part of the lineup that the previous-game projection can't see coming.
@@ -390,16 +405,16 @@ lineup. Δ is the mean change (home value in goals, home margin in goals, home w
 
 | group | change | regular | games | Δ value | Δ home margin | Δ home win | Δ total | right way |
 |---|---|---|---|---|---|---|---|---|
-| F | best | Connor McDavid | 1350 | +0.279 | +0.166 ± 0.003 | +0.0253 ± 0.0004 | +0.020 ± 0.000 | 100% |
-| F | worst | Travis Boyd | 1394 | −0.304 | −0.181 ± 0.003 | −0.0277 ± 0.0005 | −0.010 ± 0.001 | 100% |
-| F | replacement | | 1394 | −0.235 | −0.140 ± 0.003 | −0.0214 ± 0.0005 | −0.013 ± 0.001 | 100% |
-| F | out | | 1394 | −0.139 | −0.082 ± 0.003 | −0.0126 ± 0.0005 | −0.010 ± 0.001 | 100% |
-| D | best | Adam Fox | 1365 | +0.291 | +0.173 ± 0.003 | +0.0264 ± 0.0004 | +0.009 ± 0.001 | 100% |
-| D | worst | Ryan Lindgren | 1359 | −0.265 | −0.157 ± 0.003 | −0.0241 ± 0.0004 | −0.021 ± 0.001 | 100% |
-| D | replacement | | 1394 | −0.206 | −0.122 ± 0.003 | −0.0187 ± 0.0005 | +0.007 ± 0.001 | 100% |
-| D | out | | 1394 | −0.137 | −0.081 ± 0.003 | −0.0124 ± 0.0004 | +0.002 ± 0.001 | 100% |
-| G | best | Igor Shesterkin | 1366 | +0.170 | +0.101 ± 0.002 | +0.0155 ± 0.0003 | −0.018 ± 0.000 | 100% |
-| G | worst | Philipp Grubauer | 1381 | −0.126 | −0.075 ± 0.002 | −0.0115 ± 0.0003 | +0.013 ± 0.000 | 100% |
+| F | best | Connor McDavid | 1350 | +0.279 | +0.166 ± 0.003 | +0.0252 ± 0.0004 | +0.020 ± 0.000 | 100% |
+| F | worst | Travis Boyd | 1394 | −0.304 | −0.180 ± 0.003 | −0.0275 ± 0.0005 | −0.010 ± 0.001 | 100% |
+| F | replacement | | 1394 | −0.243 | −0.144 ± 0.003 | −0.0220 ± 0.0005 | −0.012 ± 0.001 | 100% |
+| F | out | | 1394 | −0.142 | −0.085 ± 0.003 | −0.0129 ± 0.0005 | −0.010 ± 0.001 | 100% |
+| D | best | Adam Fox | 1365 | +0.291 | +0.173 ± 0.003 | +0.0262 ± 0.0004 | +0.009 ± 0.001 | 100% |
+| D | worst | Ryan Lindgren | 1359 | −0.265 | −0.157 ± 0.003 | −0.0240 ± 0.0004 | −0.021 ± 0.001 | 100% |
+| D | replacement | | 1394 | −0.182 | −0.108 ± 0.003 | −0.0165 ± 0.0005 | +0.005 ± 0.001 | 100% |
+| D | out | | 1394 | −0.123 | −0.073 ± 0.003 | −0.0112 ± 0.0004 | +0.001 ± 0.001 | 100% |
+| G | best | Igor Shesterkin | 1366 | +0.170 | +0.101 ± 0.002 | +0.0154 ± 0.0003 | −0.018 ± 0.000 | 100% |
+| G | worst | Philipp Grubauer | 1381 | −0.126 | −0.075 ± 0.002 | −0.0114 ± 0.0003 | +0.013 ± 0.000 | 100% |
 | G | replacement | | 1394 | −0.024 | −0.014 ± 0.002 | −0.0022 ± 0.0003 | +0.003 ± 0.000 | 100% |
 | G | out (backup) | | 1364 | −0.027 | −0.016 ± 0.003 | −0.0024 ± 0.0005 | +0.003 ± 0.001 | 100% |
 
@@ -472,8 +487,9 @@ production model):
 
 - The favorite covered −1.5 in 38.5% of games.
 - Elo is worse than the market and loses about the vig (the two prices' overround is 1.04), as it should.
-- **Production model:** its numbers come from the next Train predictions run, which writes them to the app's
-  Performance page and `meta.json`, or from the NHL wager experiment's table.
+- **Production model** (`prod_e4`, run 47696443989): +0.0039 ± 0.0013 vs the market, ROI −4.9%; with the player
+  values (`prod_pvc_e4`) +0.0034 ± 0.0013, −4.4% ("Wager performance" above). Closer than Elo, still behind the
+  closing line. The deployed model's numbers are on the app's Performance page and in `meta.json`.
 
 ## The moneylines: three-way prices, fixed
 
