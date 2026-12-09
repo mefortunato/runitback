@@ -1,5 +1,5 @@
 {
-  "latest": "v0.2.2",
+  "latest": "v0.2.5",
   "models": {
     "v0.1.0": {
       "tag": "v0.1.0",
@@ -20,6 +20,11 @@
       "tag": "v0.2.2",
       "asset": "runitback-nfl-model-v0.2.2.pt",
       "sha256": "68c127dd32557f8788b6d35e870824767f3d508420fdf84396c68f1b3384449d"
+    },
+    "v0.2.5": {
+      "tag": "v0.2.5",
+      "asset": "runitback-nfl-model-v0.2.5.pt",
+      "sha256": "0bb76551ab2385a49951489231f3cb244c2f8f2c5f747464e94113c87cc7f2ff"
     }
   }
 }
