@@ -22,7 +22,12 @@ OUTCOME_COLS = ["play_type", "result", "yards", "elapsed"]
 
 
 def _nan(x) -> bool:
-    return x is None or (isinstance(x, float) and math.isnan(x))
+    """Missing: None, float NaN or pandas NA (Arrow-backed columns use NA, and bool(NA) raises)."""
+    return x is None or x is pd.NA or (isinstance(x, float) and math.isnan(x))
+
+
+def _is1(x) -> bool:
+    return not _nan(x) and x == 1
 
 
 def _play_id(r) -> int:
@@ -46,14 +51,14 @@ def _candidates(g: pd.DataFrame) -> list[dict]:
         pt = r.play_type
         desc = r.desc or ""
         row = None
-        if r.timeout == 1 and (_nan(pt) or pt == "no_play") and desc.lower().startswith("timeout") \
+        if _is1(r.timeout) and (_nan(pt) or pt == "no_play") and desc.lower().startswith("timeout") \
                 and not _nan(r.timeout_team):
             row = dict(kind="timeout", team=HOME if _team(r.timeout_team) == home else AWAY)
         elif not _nan(pt) and not _nan(r.posteam):
             side = HOME if _team(r.posteam) == home else AWAY
             if pt == "kickoff":
                 row = dict(kind="play", phase=KICKOFF, pos=1 - side, play_type="kickoff")
-            elif pt == "extra_point" or r.two_point_attempt == 1:
+            elif pt == "extra_point" or _is1(r.two_point_attempt):
                 row = dict(kind="play", phase=PAT, pos=side,
                            play_type="extra_point" if pt == "extra_point" else "two_point")
             elif not _nan(r.down) and pt in ("run", "pass", "punt", "field_goal", "qb_kneel",

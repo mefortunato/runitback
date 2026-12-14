@@ -1,9 +1,10 @@
-"""Download NFL play-by-play via SportsDataverse (nflverse releases), cached as parquet."""
+"""Download NFL play-by-play from the nflverse releases, cached as parquet."""
 from __future__ import annotations
 
 import logging
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 log = logging.getLogger(__name__)
@@ -23,16 +24,17 @@ def download_season(season: int, raw_dir: Path, force: bool = False) -> Path:
     path = raw_dir / f"pbp_{season}.parquet"
     if path.exists() and not force:
         return path
-    try:
-        from sportsdataverse.nfl import load_nfl_pbp
-        df = load_nfl_pbp(seasons=[season], return_as_pandas=True)
-    except Exception as e:  # package missing or API change: read the release directly
-        log.warning("sportsdataverse failed for %s (%s); falling back to nflverse URL", season, e)
-        df = pd.read_parquet(NFLVERSE_URL.format(season=season))
+    # read the nflverse release directly: sportsdataverse's wrapper can return Arrow-backed dtypes
+    df = pd.read_parquet(NFLVERSE_URL.format(season=season))
     df.to_parquet(path)
     return path
 
 
 def load_raw(season: int, raw_dir: Path) -> pd.DataFrame:
     df = pd.read_parquet(raw_dir / f"pbp_{season}.parquet", columns=COLUMNS)
+    # cached files written with Arrow-backed / nullable dtypes: back to NumPy-backed, missing values as NaN
+    for c in df.columns:
+        if pd.api.types.is_extension_array_dtype(df[c].dtype):
+            col = df[c]
+            df[c] = col.astype("float64") if col.dtype.kind in "biuf" else col.astype(object).where(col.notna(), np.nan)
     return df
