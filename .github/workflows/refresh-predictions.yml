@@ -39,7 +39,8 @@
 # `export` exports one sport per matrix job (`web export --sports`); `publish` merges the parts
 # (`web merge`) and writes the bucket. A sport whose job fails keeps its published files, and the
 # other sports are published without it (the run still shows the failure); if no sport is exported,
-# or a failed sport has never been published, nothing is.
+# or a failed sport has never been published, nothing is. `alert` keeps one open issue while any
+# sport's export fails (a comment per failing run) and closes it when a run exports every sport.
 name: Refresh predictions
 
 on:
@@ -339,3 +340,36 @@ jobs:
           gcloud storage rsync --recursive --cache-control=no-cache out/data "gs://$PREDICTIONS_BUCKET"
           gcloud storage rsync --recursive --delete-unmatched-destination-objects out/data "gs://$PREDICTIONS_BUCKET"
           echo "published $(find out/data -name '*.json' | wc -l) files to gs://$PREDICTIONS_BUCKET"
+
+  alert:
+    needs: [plan, export]
+    # a sport's failure leaves the run red but publishes the rest: make it visible beyond the Actions tab
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    env:
+      TITLE: "Refresh predictions: a sport's export is failing"
+    steps:
+      - name: Open, update or close the failure issue
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          failed=$(gh api "repos/$GH_REPO/actions/runs/${{ github.run_id }}/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.name | startswith("export (")) | select(.conclusion == "failure") | .name] | join(", ")')
+          open=$(gh api -X GET "repos/$GH_REPO/issues" -f state=open -f labels=refresh-failure -f per_page=100 \
+            --jq "[.[] | select(.title == env.TITLE)][0].number // empty")
+          if [ -n "$failed" ]; then
+            body="Failed in [this run]($RUN_URL): $failed. The other sports were published and the failed ones keep their last published files. Open the failed job's log for the traceback."
+            if [ -n "$open" ]; then
+              gh api -X POST "repos/$GH_REPO/issues/$open/comments" -f body="$body"
+            else
+              gh api -X POST "repos/$GH_REPO/labels" -f name=refresh-failure -f color=d93f0b >/dev/null 2>&1 || true
+              gh api -X POST "repos/$GH_REPO/issues" -f title="$TITLE" -f body="$body" -f "labels[]=refresh-failure"
+            fi
+          elif [ -n "$open" ] && [ "${{ needs.export.result }}" = "success" ]; then
+            gh api -X POST "repos/$GH_REPO/issues/$open/comments" -f body="Every sport exported in [this run]($RUN_URL); closing."
+            gh api -X PATCH "repos/$GH_REPO/issues/$open" -f state=closed
+          fi
