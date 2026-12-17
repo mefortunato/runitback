@@ -56,7 +56,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - name: Download ${{ matrix.seasons }}
         run: |
@@ -79,7 +79,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { pattern: "cfb-cache-*", path: data/cfb/espn_cache, merge-multiple: true }
@@ -101,7 +101,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[data,wager]"
       - name: Play-by-play, schedules and player box scores; engine replay; quarterback plays
         run: |
@@ -156,7 +156,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: cfb-processed, path: data/cfb/processed }
@@ -189,7 +189,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: cfb-games, path: data/cfb }
@@ -216,7 +216,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: cfb-games, path: data/cfb }
@@ -248,7 +248,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: cfb-games, path: data/cfb }

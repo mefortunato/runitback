@@ -7,7 +7,7 @@ game-level wager models for spread / moneyline / total (`runitback.wager`, porte
 
 ## Setup and checks
 
-- Install: `pip install torch --index-url https://download.pytorch.org/whl/cpu`, then
+- Install: `pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu`, then
   `pip install -e ".[data,dev,wager]"`.
 - Tests: `pytest` (or the relevant subset: `tests/nfl`, `tests/nba`, `tests/wager`, `tests/core`).
   Some tests skip when `data/<sport>/raw` or `processed` is absent.

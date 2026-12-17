@@ -161,7 +161,7 @@ jobs:
           cache: pip
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[data,wager]"
       - name: Fetch the trained model
         run: |
@@ -304,7 +304,7 @@ jobs:
           cache: pip
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[data,wager]"
       - uses: actions/download-artifact@v4
         with:

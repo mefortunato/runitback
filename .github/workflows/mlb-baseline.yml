@@ -49,7 +49,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - name: Stats API and ESPN responses, seasons ${{ matrix.shard }}
         run: |
@@ -80,7 +80,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { pattern: "mlb-cache-*", path: data/mlb/mlb_cache, merge-multiple: true }
@@ -113,7 +113,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: mlb-data, path: data/mlb }
@@ -137,7 +137,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: mlb-data, path: data/mlb }

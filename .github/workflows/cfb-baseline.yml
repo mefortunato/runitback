@@ -50,7 +50,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - name: Download ${{ matrix.seasons }}
         run: |
@@ -74,7 +74,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { pattern: "cfb-cache-*", path: data/cfb/espn_cache, merge-multiple: true }
@@ -108,7 +108,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install ${{ matrix.package }}
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           if [ "${{ matrix.package }}" = sportsml ]; then pip install "$SPORTSML" pyyaml
           else pip install -e ".[wager]"; fi
       - uses: actions/download-artifact@v4
@@ -139,7 +139,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: cfb-data, path: data/cfb }

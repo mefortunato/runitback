@@ -32,7 +32,7 @@ training.
 ```bash
 git clone https://github.com/mefortunato/runitback && cd runitback
 python -m venv .venv && . .venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu   # or a CUDA build
+pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu   # or a CUDA build
 pip install -e .
 (cd web && npm install && npm run build)
 runitback nfl fetch-model     # downloads the released NFL model and checks its SHA-256
@@ -80,7 +80,7 @@ The same is available over HTTP (`POST /api/nfl/simulate`) and the CLI
 ## Development
 
 ```bash
-pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
 pip install -e ".[data,dev,wager]"
 pytest                                  # or tests/nfl, tests/nba, tests/wager, ...
 (cd web && npm ci && npm run build)     # type-checks with tsc -b
