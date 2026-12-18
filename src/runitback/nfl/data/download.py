@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +10,8 @@ import pandas as pd
 
 log = logging.getLogger(__name__)
 NFLVERSE_URL = "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_{season}.parquet"
+
+RETRIES = 5
 
 COLUMNS = [
     "game_id", "play_id", "season", "season_type", "week", "home_team", "away_team", "posteam", "defteam",
@@ -25,7 +28,18 @@ def download_season(season: int, raw_dir: Path, force: bool = False) -> Path:
     if path.exists() and not force:
         return path
     # read the nflverse release directly: sportsdataverse's wrapper can return Arrow-backed dtypes
-    df = pd.read_parquet(NFLVERSE_URL.format(season=season))
+    # GitHub release downloads occasionally reset the connection: retry with backoff
+    url = NFLVERSE_URL.format(season=season)
+    for attempt in range(1, RETRIES + 1):
+        try:
+            df = pd.read_parquet(url)
+            break
+        except OSError as e:  # URLError / ConnectionResetError / HTTPError are OSErrors
+            if attempt == RETRIES:
+                raise
+            wait = 5 * 2 ** (attempt - 1)
+            log.warning("%s: %s; retrying in %ss (%d/%d)", url, e, wait, attempt, RETRIES)
+            time.sleep(wait)
     df.to_parquet(path)
     return path
 
