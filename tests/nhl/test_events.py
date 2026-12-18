@@ -267,6 +267,9 @@ def test_schedule_players_and_shifts_from_api(tmp_path):
                                                    game(2025020001, 2, "FUT", season=20252026)])]),
             }
             return weeks[url.rsplit("/", 1)[1]]
+        if "/summary" in url:  # the stats API answers only this form of query (400 otherwise)
+            assert "cayenneExp=gameTypeId=" in url and "and seasonId<=20242025 and seasonId>=20242025" in url
+            assert "isAggregate=false" in url and 'sort=[{"property":"playerId"' in url and "limit=100" in url
         if "skater/summary" in url:
             return {"data": [dict(playerId=11, skaterFullName="A B", positionCode="C", shootsCatches="L",
                                   gamesPlayed=1)] if "gameTypeId=2" in url else []}

@@ -55,7 +55,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: Install runitback and sportsml
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
           (cd sportsml && UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/sportsml uv sync --locked --no-default-groups)
       - name: Download (runitback.wager)
@@ -138,7 +138,7 @@ jobs:
             echo "PKG=sportsml" >> "$GITHUB_ENV"
             echo "CONFIG=prod" >> "$GITHUB_ENV"
           else
-            pip install torch --index-url https://download.pytorch.org/whl/cpu
+            pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
             pip install -e ".[wager]"
             echo "PY=python" >> "$GITHUB_ENV"
             echo "PKG=runitback" >> "$GITHUB_ENV"

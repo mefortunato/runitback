@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Run It Back: generate sports games one play at a time and simulate matchups (SportsDataverse data)"
 requires-python = ">=3.10"
 dependencies = [
-  "torch>=2.2", "numpy", "pandas", "pyarrow", "fastapi", "uvicorn", "typer", "pydantic>=2",
+  "torch>=2.2,<2.16", "numpy", "pandas", "pyarrow", "fastapi", "uvicorn", "typer", "pydantic>=2",
 ]
 
 [project.optional-dependencies]

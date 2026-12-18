@@ -354,6 +354,43 @@ def fetch_schedule(season: int, final: bool, cache: espn.Cache) -> list[dict]:
     return records
 
 
+PAGE = 100  # the stats API's page size: it rejects any other limit (-1 included)
+
+
+def team_report(report: str, sid: str, season: int, final: bool, cache: espn.Cache) -> list[dict]:
+    """A season's per-game rows of a team report, regular season and playoffs, paged.
+
+    The stats API only answers a query of this exact form: a ``gameTypeId`` first, then a
+    ``seasonId`` range, with ``isAggregate``, ``isGame``, a ``sort`` (JSON without spaces) and a page of 100.
+    """
+    name = f"{report}_{season}.json"
+    if final and (cached := cache.read_bytes(name)) is not None:
+        return json.loads(cached)["data"]
+    sort = json.dumps([{"property": "gameId", "direction": "ASC"},
+                       {"property": "teamId", "direction": "ASC"}], separators=(",", ":"))  # fmt: skip
+    rows = []
+    for game_type in GAME_TYPES:
+        start = 0
+        while True:
+            resp = espn.get_json(
+                f"{API}/team/{report}",
+                isAggregate="false",
+                isGame="true",
+                sort=sort,
+                start=start,
+                limit=PAGE,
+                cayenneExp=f"gameTypeId={game_type} and seasonId<={sid} and seasonId>={sid}",
+            )
+            page = resp["data"]
+            rows += page
+            start += len(page)
+            if not page or start >= int(resp.get("total") or 0):
+                break
+    if final:
+        cache.write_bytes(name, json.dumps({"data": rows}).encode())
+    return rows
+
+
 def fetch_season(
     season: int,
     today: datetime.datetime,
@@ -366,17 +403,7 @@ def fetch_season(
     sid = season_id(season)
     schedule = fetch_schedule(season, final, cache)
     reports = {
-        report: espn.get_json(
-            f"{API}/team/{report}",
-            f"{report}_{season}.json" if final else None,
-            cache,
-            isAggregate="false",
-            isGame="true",
-            start=0,
-            limit=-1,
-            cayenneExp=f"seasonId={sid}",
-        )["data"]
-        for report in REPORTS
+        report: team_report(report, sid, season, final, cache) for report in REPORTS
     }
     lines = {}
     games = schedule_frame(schedule, team_codes(teams))

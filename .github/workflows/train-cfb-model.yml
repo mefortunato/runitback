@@ -59,7 +59,7 @@ jobs:
           cache: pip
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[data,wager]"
 
       - name: Play-by-play and engine replay

@@ -271,3 +271,24 @@ def test_placeholder_pick_em_gives_way_to_a_book_that_disagrees():
     ]})  # fmt: skip
     assert (odds["moneyline"], odds["opp_moneyline"], odds["moneyline_provider"]) == (
         118, -140, "Caesars Sportsbook")  # fmt: skip
+
+
+def test_team_report_pages_both_game_types_and_caches_finished_seasons(monkeypatch, tmp_path):
+    """The stats API rejects limit=-1 and any query but its exact form: pages of 100 per game type."""
+    calls = []
+
+    def get_json(url, name=None, cache=None, **params):
+        calls.append(params)
+        assert params["cayenneExp"].startswith("gameTypeId=") and "seasonId<=20242025 and seasonId>=20242025" in params["cayenneExp"]
+        assert params["limit"] == 100 and " " not in params["sort"]
+        game_type = int(params["cayenneExp"][len("gameTypeId=")])
+        total = 150 if game_type == 2 else 3
+        start = params["start"]
+        return {"total": total, "data": [{"gameType": game_type, "i": i} for i in range(start, min(start + 100, total))]}
+
+    monkeypatch.setattr(nhl.espn, "get_json", get_json)
+    cache = espn.Cache(str(tmp_path))
+    rows = nhl.team_report("summary", "20242025", 2025, True, cache)
+    assert [r["gameType"] for r in rows].count(2) == 150 and [r["gameType"] for r in rows].count(3) == 3
+    assert len(calls) == 3
+    assert nhl.team_report("summary", "20242025", 2025, True, cache) == rows and len(calls) == 3  # cached

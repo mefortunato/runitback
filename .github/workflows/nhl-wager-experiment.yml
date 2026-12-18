@@ -49,7 +49,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - name: Games, box scores and lines (NHL stats API, ESPN)
         run: |
@@ -73,7 +73,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[data,wager]"
       - name: Play-by-play, events, projected lineups, weekly values
         run: |
@@ -113,7 +113,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: nhl-games, path: data/nhl }
@@ -145,7 +145,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: nhl-games, path: data/nhl }
@@ -182,7 +182,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: nhl-games, path: data/nhl }
@@ -214,7 +214,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: nhl-games, path: data/nhl }
@@ -244,7 +244,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: nhl-games, path: data/nhl }

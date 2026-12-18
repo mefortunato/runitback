@@ -163,7 +163,7 @@ jobs:
           cache: pip
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[data,wager]"
       - name: Play-by-play
         run: |
@@ -241,7 +241,7 @@ jobs:
           cache: pip
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - name: Fetch the cached lines
         run: |
@@ -321,7 +321,7 @@ jobs:
           cache: pip
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[data,wager]"
       - name: Play-by-play, schedules, box scores; engine replay; quarterback plays
         run: |
@@ -361,7 +361,7 @@ jobs:
           cache: pip
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - uses: actions/download-artifact@v4
         with: { name: cfb-processed, path: data/cfb/processed }
@@ -557,7 +557,7 @@ jobs:
           cache: pip
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - name: Fetch the cached lines
         run: |
@@ -668,7 +668,7 @@ jobs:
           cache: pip
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[wager]"
       - name: Check the CBBD key
         run: |

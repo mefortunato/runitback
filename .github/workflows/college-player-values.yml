@@ -53,7 +53,7 @@ jobs:
         with: { python-version: "3.13", cache: pip }
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[data,wager]"
       - name: Player box scores, player tables and projected rotations
         run: |

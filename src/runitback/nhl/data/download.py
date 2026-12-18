@@ -103,7 +103,11 @@ def fetch_json(url: str, retries: int = 4, pause: float = 0.2) -> dict:
     raise AssertionError  # unreachable
 
 
-PAGE = 100   # the stats API's page size (it ignores larger limits)
+PAGE = 100   # the stats API's page size (it rejects any other limit, -1 included)
+# the stats API only answers this exact form of query (checked 2026-12-17): the game type first, then a
+# season range, with isAggregate / isGame and a sort
+PLAYERS_FILTER = "gameTypeId={gt} and seasonId<={s} and seasonId>={s}"
+PLAYERS_SORT = json.dumps([{"property": "playerId", "direction": "ASC"}], separators=(",", ":"))  # no spaces
 
 
 def stats_url(endpoint: str, cayenne: str, **params) -> str:
@@ -169,7 +173,8 @@ def download_players(season: int, raw_dir: Path, force: bool = False, fetch=fetc
             # the API returns at most PAGE rows a request (limit=-1 included), with the full count in `total`
             data, start = [], 0
             while True:
-                resp = fetch(stats_url(f"{kind}/summary", f"seasonId={season_code(season)} and gameTypeId={game_type}",
+                resp = fetch(stats_url(f"{kind}/summary", PLAYERS_FILTER.format(gt=game_type, s=season_code(season)),
+                                       isAggregate="false", isGame="false", sort=PLAYERS_SORT,
                                        limit=PAGE, start=start))
                 page = resp["data"]
                 data += page
