@@ -81,16 +81,16 @@ jobs:
         run: |
           predictions=()
           if [ -n "$PREDICTIONS_BUCKET" ]; then
-            # Cloud Storage volumes need the second-generation environment; implicit-dirs lets
-            # the mount list prefixes (nfl/...) that have no directory objects, and a 60 s
-            # metadata cache picks up a refresh within a minute
+            # Cloud Storage volumes need the second-generation environment. The data is one
+            # object at the bucket's root, so the mount needs no implicit-dirs (which bills a
+            # list operation per lookup); a refresh shows within about 10 minutes
             predictions=(
               --execution-environment gen2
               --clear-volumes
-              --add-volume "name=predictions,type=cloud-storage,bucket=$PREDICTIONS_BUCKET,readonly=true,mount-options=implicit-dirs;metadata-cache-ttl-secs=60"
+              --add-volume "name=predictions,type=cloud-storage,bucket=$PREDICTIONS_BUCKET,readonly=true,mount-options=metadata-cache-ttl-secs=300"
               --clear-volume-mounts
               --add-volume-mount "volume=predictions,mount-path=/mnt/predictions"
-              --update-env-vars RUNITBACK_PREDICTIONS=/mnt/predictions
+              --update-env-vars RUNITBACK_PREDICTIONS=/mnt/predictions/predictions.zip
             )
           fi
           gcloud run deploy "$CLOUD_RUN_SERVICE" \

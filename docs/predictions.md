@@ -2,7 +2,7 @@
 
 The predictions pages read static JSON from `/data/...`: `runitback-wager web export` writes it from
 a trained wager model and its walk-forward backtest. The server serves `/data` from
-`$RUNITBACK_PREDICTIONS` (else from the web build, e.g. `web/public/data` in development), and the
+`$RUNITBACK_PREDICTIONS`, a directory or a zip of one (else from the web build, e.g. `web/public/data` in development), and the
 pages show "not available" for anything missing. Locally:
 
 ```bash
@@ -12,8 +12,11 @@ runitback-wager web export --data_dir webdata --output_dir out --refresh true
 RUNITBACK_PREDICTIONS=out/data runitback serve
 ```
 
-In production the data lives in a **Cloud Storage bucket mounted read-only into the Cloud Run
-service** at `/mnt/predictions` (`RUNITBACK_PREDICTIONS`), so it refreshes without a redeploy and
+In production the data is **one `predictions.zip` in a Cloud Storage bucket mounted read-only into
+the Cloud Run service** (`RUNITBACK_PREDICTIONS=/mnt/predictions/predictions.zip`). The server keeps
+it in memory, so the bucket's use stays in the free tier (5,000 writes and lists, 50,000 reads and
+5 GB a month, in `us-central1`, `us-east1` and `us-west1` only): a refresh is one write, not one per
+file, and page views make no bucket requests. It lives outside the image, so it refreshes without a redeploy and
 deployments keep needing a merge to `main`:
 
 - **Train predictions** (`.github/workflows/train-predictions.yml`, monthly and by hand) trains the
@@ -32,10 +35,10 @@ deployments keep needing a merge to `main`:
   kickoff window; NBA lines only on the daily run and manual runs, to spare the Odds API quota; CFB
   lines are ESPN's, no key or quota, on every run) downloads that release, re-downloads results and lines (The Odds API with the
   `ODDS_API_KEY` secret; without it the previous lines carry over), refreshes team state (no
-  retraining), exports, and syncs the files to the bucket. Each sport exports in its own job at the
+  retraining), exports, and replaces `predictions.zip` in the bucket. Each sport exports in its own job at the
   same time (`web export --sports`), and a `publish` job combines them (`web merge`); a sport whose
-  job fails keeps its published files while the others update. The pages pick them up within a minute:
-  the mount caches metadata for 60 s and `/data` responses carry `Cache-Control: no-cache`.
+  job fails keeps its published files while the others update. The pages pick them up within about
+  10 minutes: the server looks for a new archive every 5 minutes, the mount caches metadata for 5, and `/data` responses carry `Cache-Control: no-cache`.
 - **Deploy to Cloud Run** mounts the bucket when the `PREDICTIONS_BUCKET` secret is set (it also
   switches the service to the second-generation execution environment, which Cloud Storage volumes
   need). Without the secret the app deploys as before and the predictions pages are empty.
@@ -81,12 +84,16 @@ for the **Players** tab (this season's players ranked by value within each posit
 Run the build and export from the directory that holds `foundation/nfl` and `player_values/nfl`:
 the trained model stores both tables' paths relative to it.
 
+The bucket must be in a single region with a free tier (`us-central1`, `us-east1` or `us-west1`, the
+service's if it is one of them): a multi-region bucket (`US`, the default without `--location`) is
+billed from the first write. Soft delete is off because a refresh regenerates everything.
+
 One-time setup (the deploy service account is the one the deploy workflow already uses; the Cloud
 Run runtime service account is the service's, by default the Compute Engine default account):
 
 ```bash
 gcloud storage buckets create "gs://${PREDICTIONS_BUCKET}" --project "$GOOGLE_CLOUD_PROJECT" \
-  --location "$CLOUD_RUN_REGION" --uniform-bucket-level-access
+  --location us-central1 --uniform-bucket-level-access --soft-delete-duration=0
 # Refresh predictions writes the files
 gcloud storage buckets add-iam-policy-binding "gs://${PREDICTIONS_BUCKET}" \
   --member "serviceAccount:${GCP_DEPLOY_SERVICE_ACCOUNT}" --role roles/storage.objectAdmin
