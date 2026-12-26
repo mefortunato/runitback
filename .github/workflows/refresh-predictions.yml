@@ -357,8 +357,10 @@ jobs:
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # a job that hits its timeout-minutes is concluded "cancelled", not "failure" (a run cancelled
+          # by hand does not get here: see the job's `if`)
           failed=$(gh api "repos/$GH_REPO/actions/runs/${{ github.run_id }}/jobs?per_page=100" \
-            --jq '[.jobs[] | select(.name | startswith("export (")) | select(.conclusion == "failure") | .name] | join(", ")')
+            --jq '[.jobs[] | select(.name | startswith("export (")) | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | .name] | join(", ")')
           open=$(gh api -X GET "repos/$GH_REPO/issues" -f state=open -f labels=refresh-failure -f per_page=100 \
             --jq "[.[] | select(.title == env.TITLE)][0].number // empty")
           if [ -n "$failed" ]; then
