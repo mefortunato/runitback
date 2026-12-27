@@ -298,8 +298,12 @@ class TransformerModel(MarginModule):
         )
 
     def forward(self, batch) -> torch.Tensor:
-        team = self.encoder(**batch["team"])
-        opp = self.encoder(**batch["opp"])
+        if "sequences" in batch:  # served: each distinct sequence once
+            encoded = self.encoder(**batch["sequences"])
+            team, opp = encoded[batch["team_rows"]], encoded[batch["opp_rows"]]
+        else:
+            team = self.encoder(**batch["team"])
+            opp = self.encoder(**batch["opp"])
         return self.head(team, opp, batch["context"], batch.get("opp_context"))
 
     def targets(self, batch) -> torch.Tensor:
@@ -452,20 +456,31 @@ class TransformerMatchupModel(MatchupModel):
             if s.season in matchups
             else np.full(len(matchups), self.state_season, dtype=np.float32)
         )
-        season = torch.from_numpy(season)
 
         # saved before cold start: no empty row, and no such attribute
         empty = len(self.team_index) if getattr(self, "cold_start", False) else None
 
-        def side(keys):
-            rows = [self.team_index.get(k, empty) if empty is not None else self.team_index[k] for k in keys]
-            return sequence(
-                self.tokens, self.seasons, self.history[rows], season, self._drop_older_than()
-            )
+        def rows(keys):
+            return [self.team_index.get(k, empty) if empty is not None else self.team_index[k] for k in keys]
+
+        # an embedding depends only on the team's history and the season, not on the opponent, so
+        # each (team, season) is encoded once: power ratings predict every pair of a league's teams,
+        # and encoding both sides of each pair took nearly all of a college export
+        sides = np.array([rows(matchups[s.team]), rows(matchups[s.opp])], dtype=np.int64).reshape(-1)
+        keys = np.stack([sides.astype(np.float64), np.tile(season, 2).astype(np.float64)], axis=1)
+        distinct, inverse = np.unique(keys, axis=0, return_inverse=True)
+        team_rows, opp_rows = torch.from_numpy(inverse.reshape(2, -1))
 
         batch = {
-            "team": side(matchups[s.team]),
-            "opp": side(matchups[s.opp]),
+            "sequences": sequence(
+                self.tokens,
+                self.seasons,
+                self.history[torch.from_numpy(distinct[:, 0].astype(np.int64))],
+                torch.from_numpy(distinct[:, 1].astype(np.float32)),
+                self._drop_older_than(),
+            ),
+            "team_rows": team_rows,
+            "opp_rows": opp_rows,
             "context": torch.from_numpy(self.features.context(matchups)),
             "opp_context": torch.from_numpy(self.features.context(mirror(matchups, s))),
         }

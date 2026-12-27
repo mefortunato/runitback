@@ -1,3 +1,4 @@
+import itertools
 import tempfile
 
 import lightning.pytorch as pl
@@ -8,13 +9,14 @@ import torch
 
 from runitback.wager.core.metrics import antisymmetrize
 from runitback.wager.core.predictor import load_predictor
-from runitback.wager.core.schema import played
+from runitback.wager.core.schema import mirror, played
 from runitback.wager.models.transformer import default_model, fit_transformer
 from runitback.wager.models.transformer.data import (
     SequenceData,
     SequenceFeatures,
     histories,
     opponent_rows,
+    sequence,
     strength,
 )
 
@@ -274,6 +276,44 @@ def test_team_embeddings_encode_each_teams_history(fitted, toy_games):
     assert list(embeddings.index) == loaded.model.teams
     assert embeddings.shape[1] == loaded.model.module.encoder.out_dim
     assert np.isfinite(embeddings.to_numpy()).all()
+
+
+def test_serving_encodes_each_team_once_with_unchanged_predictions(fitted, toy_games, monkeypatch):
+    """Each distinct (team, season) goes through the encoder once, and the outputs are those of
+    encoding both sides of every matchup."""
+    model = load_predictor(str(fitted[1])).model
+    model.update_state(toy_games)
+    s = TOY_SCHEMA
+    pairs = pd.DataFrame(itertools.permutations(model.teams, 2), columns=[s.team, s.opp])
+    last = float(model.state_season)
+    # two seasons: the same team's sequence differs between them (seasons_ago)
+    pairs = pd.concat([pairs.assign(**{s.season: x}) for x in (last, last + 1)], ignore_index=True)
+    pairs[s.location] = 0
+
+    def side(keys):
+        rows = [model.team_index[k] for k in keys]
+        season = torch.tensor(pairs[s.season].to_numpy(dtype=np.float32))
+        return sequence(model.tokens, model.seasons, model.history[rows], season, model._drop_older_than())
+
+    batch = {
+        "team": side(pairs[s.team]),
+        "opp": side(pairs[s.opp]),
+        "context": torch.from_numpy(model.features.context(pairs)),
+        "opp_context": torch.from_numpy(model.features.context(mirror(pairs, s))),
+    }
+    with torch.no_grad():
+        expected = model.module.predict_outputs(batch).numpy()
+
+    encoded = []
+    encoder = model.module.encoder
+    forward = encoder.forward
+    monkeypatch.setattr(encoder, "forward", lambda **b: encoded.append(len(b["pad"])) or forward(**b))
+    margin = model.predict_outputs(pairs)["margin"]
+    assert encoded == [2 * len(model.teams)]
+    np.testing.assert_allclose(margin, expected[:, 0], rtol=0, atol=1e-4)
+    # not trivially equal: the two seasons' predictions differ
+    half = len(pairs) // 2
+    assert np.abs(margin[:half] - margin[half:]).max() > 1e-3
 
 
 def test_additive_lineup_terms_are_monotone_and_hidden_from_the_mlp():
