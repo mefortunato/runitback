@@ -32,7 +32,8 @@ def nfl_synth():
 def test_nfl_values_identical_to_pre_refactor(nfl_synth):
     """The golden tables are the pre-S2 ``nfl.player_values.fit_values`` on the synthetic plays
     (offense / defense / replacement / clipped outliers / kickers and punters): the adapter on the
-    generic core reproduces them bit for bit, dtypes and row order included."""
+    generic core reproduces them, dtypes and row order included; the values to 1e-8, because the
+    iterative solver stops at 1e-6 and its last bits depend on the CPU (they are bit for bit on the machine that wrote them)."""
     data, special, _ = nfl_synth
     want = json.loads(GOLDEN.read_text())
     for b in BEFORES:
@@ -42,7 +43,8 @@ def test_nfl_values_identical_to_pre_refactor(nfl_synth):
         assert [str(d) for d in got.dtypes] == w["dtypes"]
         for c in got.columns:
             if got[c].dtype.kind == "f":
-                assert np.array_equal(got[c].to_numpy(), np.array(w[c], dtype=float)), (b, c)
+                np.testing.assert_allclose(got[c].to_numpy(), np.array(w[c], dtype=float), rtol=1e-6,
+                                           atol=1e-8, err_msg=f"{b} {c}")
             else:
                 assert got[c].tolist() == w[c], (b, c)
 

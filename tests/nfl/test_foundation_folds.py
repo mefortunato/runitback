@@ -9,14 +9,20 @@ hashed and compared with ``fixtures/foundation_fold_golden.json``, which was wri
 
 The checkpoint is hashed through its tensors and metadata, the tables through their columns,
 dtypes and values, so the comparison is exact but does not depend on file-format metadata.
+Training's last bits depend on the CPU's vector instructions (Intel and AMD runners differ), so the
+pipeline runs in a subprocess held to the instructions every x86-64 machine has (``PORTABLE``). The
+hashes were rewritten for that by code that still matched the original ones bit for bit.
 Regenerate the golden file (only when a change to the fold outputs is intended) with
-``python tests/nfl/test_foundation_folds.py``.
+``python tests/nfl/test_foundation_folds.py --write``.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +36,17 @@ SEASONS = (2022, 2023, 2024)
 FOLD = 2024
 # a fold small enough for a unit test; everything else is the production TRAIN settings
 TINY = dict(epochs=1, d_model=16, n_layers=1, n_heads=2, batch_size=8, player_dim=8, device="cpu", amp=False)
+
+# the same arithmetic on every CPU: no AVX / FMA code paths in torch, MKL, oneDNN, OpenBLAS, numpy, libm
+PORTABLE = {
+    "ATEN_CPU_CAPABILITY": "default",
+    "MKL_CBWR": "COMPATIBLE",
+    "ONEDNN_MAX_CPU_ISA": "SSE41",
+    "OPENBLAS_CORETYPE": "Nehalem",
+    "NPY_DISABLE_CPU_FEATURES": "X86_V3 X86_V4 AVX512_ICL AVX512_SPR",
+    "GLIBC_TUNABLES": "glibc.cpu.hwcaps=-AVX512F,-AVX2,-FMA,-FMA4,-AVX",
+    "OMP_NUM_THREADS": "1",
+}
 
 
 def _dataset(out: Path) -> Path:
@@ -104,16 +121,12 @@ def _fold_hashes(d: Path) -> dict:
             "pbp_32.parquet": _frame(d / "pbp_32.parquet")}
 
 
-def fold_outputs(tmp: Path, monkeypatch=None) -> dict:
+def fold_outputs(tmp: Path) -> dict:
     """Run the NFL fold pipeline on the synthetic data and hash every file it writes."""
     from runitback.nfl import foundation
     from runitback.nfl.embed import embed_fold
 
-    tiny = foundation.TRAIN | TINY
-    if monkeypatch is not None:
-        monkeypatch.setattr(foundation, "TRAIN", tiny)
-    else:
-        foundation.TRAIN = tiny
+    foundation.TRAIN = foundation.TRAIN | TINY  # this process only runs the pipeline
     torch.set_num_threads(1)
     full = _dataset(tmp / "full")
     early = tmp / "early"  # the same data before the last two weeks of the test season
@@ -143,22 +156,27 @@ def fold_outputs(tmp: Path, monkeypatch=None) -> dict:
     return {k: ({str(a): b for a, b in v.items()} if isinstance(v, dict) else v) for k, v in out.items()}
 
 
-def test_nfl_fold_files_are_unchanged(tmp_path, monkeypatch):
+def portable_outputs(tmp: Path) -> dict:
+    """:func:`fold_outputs` in a process of its own, with :data:`PORTABLE` arithmetic."""
+    out = tmp / "outputs.json"
+    run = subprocess.run([sys.executable, __file__, str(tmp), str(out)], env={**os.environ, **PORTABLE},
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr[-3000:]
+    return json.loads(out.read_text())
+
+
+def test_nfl_fold_files_are_unchanged(tmp_path):
     golden = json.loads(GOLDEN.read_text())
     if torch.__version__.split("+")[0] != golden["torch"]:
         pytest.skip(f"golden fold written with torch {golden['torch']}; training differs across versions")
-    threads = torch.get_num_threads()
-    try:
-        assert fold_outputs(tmp_path, monkeypatch) == golden
-    finally:
-        torch.set_num_threads(threads)  # training sets it; later tests' numerics depend on it
+    assert portable_outputs(tmp_path) == golden
 
 
 if __name__ == "__main__":
-    import tempfile
+    if sys.argv[1:] == ["--write"]:
+        import tempfile
 
-    with tempfile.TemporaryDirectory() as t:
-        res = fold_outputs(Path(t))
-    GOLDEN.parent.mkdir(exist_ok=True)
-    GOLDEN.write_text(json.dumps(res, indent=2) + "\n")
-    print(json.dumps(res, indent=2))
+        with tempfile.TemporaryDirectory() as t:
+            GOLDEN.write_text(json.dumps(portable_outputs(Path(t)), indent=2) + "\n")
+    else:
+        Path(sys.argv[2]).write_text(json.dumps(fold_outputs(Path(sys.argv[1]))))
