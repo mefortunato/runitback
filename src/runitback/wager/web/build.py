@@ -16,7 +16,7 @@ from ..core.schema import played
 from ..core.sport import BUILTIN_SPORTS, get_sport
 from ..handicap import with_handicap
 from .cache import open_store
-from .equivalent_code import EQUIVALENT_CODE
+from .equivalent_code import equivalent_codes
 from .views import get_view
 
 # Bump to rebuild every cached backtest season once, e.g. after a change the
@@ -263,7 +263,7 @@ def build(
             s: {keys[s]: keys[s], main_keys[s]: main_keys[s]}
             | {
                 backtest_key(sport, s, max_epochs, old, every, main): new[s]
-                for old in EQUIVALENT_CODE.get(code, ())
+                for old in equivalent_codes(code, s)
                 for main, new in ((False, keys), (True, main_keys))
             }
             for s in seasons

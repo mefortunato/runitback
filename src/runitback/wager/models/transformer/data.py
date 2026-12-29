@@ -11,6 +11,7 @@ season boundaries.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 import numpy as np
@@ -20,6 +21,8 @@ import torch
 from ...core.lineup import PV_PREFIX, LineupSpec
 from ...core.schema import GameSchema, mirror, played
 from ...core.sport import lineup_spec
+
+logger = logging.getLogger(__name__)
 
 # Pre-game strength of both teams in each token's game (opponent_strength).
 STRENGTH_COLUMNS = ["_team_elo", "_opp_elo", "_opp_margin_avg"]
@@ -490,6 +493,11 @@ class SequenceFeatures:
     # games more than this many seasons older than the one being predicted are not
     # in a team's history (None: no limit); the same in training and in serving
     drop_older_than: int | None = None
+    # columns with no value, or a single one, in the training games: they have no scale
+    # to standardize by and the network learned nothing from them, so they are always 0
+    # (a market that starts being recorded after the training seasons); empty for
+    # features saved before that, which are served as they were trained
+    unseen: tuple[str, ...] = ()
 
     @classmethod
     def fit(
@@ -552,7 +560,14 @@ class SequenceFeatures:
         features.token_columns = tokens
         features.context_columns = context
         features.mean = values.mean().fillna(0.0).to_dict()
-        features.std = values.std().replace(0, 1).fillna(1.0).to_dict()
+        spread = values.std()
+        features.std = spread.replace(0, 1).fillna(1.0).to_dict()
+        features.unseen = tuple(spread.index[spread.isna() | (spread == 0)])
+        if features.unseen:
+            logger.warning(
+                "%d features never vary in the training games and are ignored: %s",
+                len(features.unseen), ", ".join(features.unseen),
+            )  # fmt: skip
         return features
 
     def with_derived(self, games: pd.DataFrame) -> pd.DataFrame:
@@ -603,6 +618,9 @@ class SequenceFeatures:
         mean = pd.Series(self.mean)[columns]
         std = pd.Series(self.std)[columns]
         z = ((values - mean) / std).fillna(0.0)
+        unseen = [c for c in getattr(self, "unseen", ()) if c in z]
+        if unseen:
+            z[unseen] = 0.0
         return z.to_numpy(dtype=np.float32).reshape(len(frame), len(columns))
 
     def tokens(self, games: pd.DataFrame) -> np.ndarray:

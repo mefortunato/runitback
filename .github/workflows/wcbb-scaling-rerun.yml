@@ -1,0 +1,137 @@
+# Does ignoring features never seen in training (SequenceFeatures.unseen) repair the women's college
+# basketball folds that trained before betting lines existed? Backtests production (prod_pvc, 4 seeds)
+# on 2022 and 2023, the only folds whose inputs the fix changes, with main's code from before it
+# (`before`) and this branch's (`after`), on the same games table and player values.
+#
+#   games, values ─► arms (2 codes × 2 seasons × 4 seeds) ─► report (wcbb-scaling-results)
+#
+# Inputs are rebuilt from the public sources, as college-experiment-inputs.yml's callers do. Nothing
+# is committed. Runs when this file changes on a claude/ branch, or by hand.
+name: WCBB scaling rerun
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: [.github/workflows/wcbb-scaling-rerun.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wcbb-scaling-rerun-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+  PYTHONUNBUFFERED: "1"
+  # main before the fix
+  BEFORE_REF: 57fb01a
+
+jobs:
+  games:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - name: Install
+        run: |
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[wager]"
+      - name: Games with lines
+        run: |
+          runitback-wager wcbb download --output_file data/wcbb/raw.csv
+          runitback-wager wcbb process --games data/wcbb/raw.csv --output_file data/wcbb/games.csv
+          python - <<EOF
+          import pandas as pd
+          g = pd.read_csv("data/wcbb/games.csv", low_memory=False)
+          g = g[g.result.notna()]
+          print(g.groupby("season").agg(rows=("result", "size"),
+                lined=("spread_line", lambda v: v.notna().mean())).tail(8).to_string())
+          EOF
+      - uses: actions/upload-artifact@v4
+        with: { name: wcbb-games, path: data/wcbb/games.csv, retention-days: 7 }
+
+  values:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - name: Install
+        run: |
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[data,wager]"
+      - name: Projected rotations and weekly player values
+        run: |
+          runitback college download --gender wcbb
+          runitback college players --gender wcbb
+          runitback college lineups --gender wcbb
+          runitback college player-values --gender wcbb
+      - uses: actions/upload-artifact@v4
+        with: { name: wcbb-values, path: player_values, retention-days: 7, if-no-files-found: error }
+
+  arms:
+    needs: [games, values]
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [before, after]
+        season: [2022, 2023]
+        seed: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - name: The code from before the fix
+        if: matrix.code == 'before'
+        run: git checkout --detach "$BEFORE_REF"
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - name: Install
+        run: |
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[wager]"
+      - uses: actions/download-artifact@v4
+        with: { name: wcbb-games, path: data/wcbb }
+      - uses: actions/download-artifact@v4
+        with: { name: wcbb-values, path: player_values }
+      - name: Backtest
+        run: |
+          a=prod_pvc_s${{ matrix.seed }}
+          python scripts/wager_arm.py $a ${{ matrix.season }} --sport wcbb \
+            --experiment experiments/wcbb/wager.yaml --output-dir runs/wager --threads $(nproc)
+          o=out/${{ matrix.code }}_s${{ matrix.seed }}
+          mkdir -p $o && cp runs/wager/$a/${{ matrix.season }}.csv $o/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm-${{ matrix.code }}-${{ matrix.season }}-${{ matrix.seed }}
+          path: out
+          retention-days: 30
+          if-no-files-found: error
+
+  report:
+    needs: arms
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install pandas numpy
+      - uses: actions/download-artifact@v4
+        with: { pattern: arm-*, path: arms, merge-multiple: true }
+      - name: Score
+        run: |
+          set -o pipefail
+          for c in before after; do
+            python scripts/ensemble_predictions.py e4/${c}_e4 arms/${c}_s0 arms/${c}_s1 arms/${c}_s2 arms/${c}_s3
+          done
+          python scripts/scaling_report.py e4/before_e4 e4/after_e4 | tee e4/report.md
+          cat e4/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: wcbb-scaling-results, path: "e4", retention-days: 90 }

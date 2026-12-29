@@ -123,7 +123,7 @@ from .build import (  # noqa: E402
     ranking_dates,
 )
 from .cache import open_store  # noqa: E402
-from .equivalent_code import EQUIVALENT_CODE  # noqa: E402
+from .equivalent_code import equivalent_codes  # noqa: E402
 from .views import get_view  # noqa: E402
 
 MAIN = "main"
@@ -200,7 +200,7 @@ def plan(
         s: [keys[s], main_keys[s]]
         + [
             backtest_key(sport, s, max_epochs, old, every, main)
-            for old in EQUIVALENT_CODE.get(code, ())
+            for old in equivalent_codes(code, s)
             for main in (False, True)
         ]
         for s in seasons
