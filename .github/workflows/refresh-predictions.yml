@@ -1,8 +1,8 @@
 # Re-download results and sportsbook lines, refresh the trained wager model's team state (no
 # retraining: the model comes from the predictions-webdata release, see Train predictions),
-# export every predictions page's JSON and write it to the Cloud Storage bucket that the Cloud
-# Run service mounts at RUNITBACK_PREDICTIONS (see README, "Predictions data"). The app is not
-# redeployed: the pages pick up the new files within a minute. A failed run leaves the
+# export every predictions page's JSON and write it, as one predictions.zip, to the Cloud Storage
+# bucket that the Cloud Run service mounts (see docs/predictions.md; one object keeps the bucket in
+# the free tier). The app is not redeployed: the pages pick up the new data within about 10 minutes. A failed run leaves the
 # published data in place. Ported from sportsml's Site workflow.
 #
 # The NFL model's history tokens include each game's play-by-play embedding: the games played
@@ -132,8 +132,13 @@ jobs:
       - name: Fetch the published data (line history, reusable challenge files)
         run: |
           mkdir previous
-          gcloud storage cp -r "gs://$PREDICTIONS_BUCKET/*" previous/ \
-            || echo "nothing published yet: a full export"
+          if gcloud storage cp "gs://$PREDICTIONS_BUCKET/predictions.zip" predictions.zip; then
+            unzip -q predictions.zip -d previous
+          else
+            # before the first predictions.zip: the separate files earlier versions published
+            gcloud storage cp -r "gs://$PREDICTIONS_BUCKET/*" previous/ \
+              || echo "nothing published yet: a full export"
+          fi
           # the artifact is never empty (a first run's previous/ would be)
           date -u +%FT%TZ > previous/fetched-at.txt
       - uses: actions/upload-artifact@v4
@@ -321,8 +326,8 @@ jobs:
           mkdir -p parts
           runitback-wager web merge --parts_dir parts --output_dir out \
             --sports "[$SPORTS]" --previous previous
-          # a run that fetched no NFL, NBA or NHL lines keeps the published ones (the sync below
-          # deletes what is missing from out/data)
+          # a run that fetched no NFL, NBA or NHL lines keeps the published ones (the archive
+          # below replaces everything published)
           for s in nfl nba nhl; do
             if [ ! -f "out/data/$s/odds.json" ] && [ -f "previous/$s/odds.json" ]; then
               mkdir -p "out/data/$s" && cp "previous/$s/odds.json" "out/data/$s/odds.json"
@@ -334,12 +339,12 @@ jobs:
           service_account: ${{ env.GCP_DEPLOY_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@v3
       - name: Publish to the bucket
-        # files first, then removals: a page loading mid-sync sees old or new files, never none
+        # one object, replaced atomically: one billed write per run instead of one per file
         run: |
           echo "$GITHUB_SHA" > out/data/export-sha.txt
-          gcloud storage rsync --recursive --cache-control=no-cache out/data "gs://$PREDICTIONS_BUCKET"
-          gcloud storage rsync --recursive --delete-unmatched-destination-objects out/data "gs://$PREDICTIONS_BUCKET"
-          echo "published $(find out/data -name '*.json' | wc -l) files to gs://$PREDICTIONS_BUCKET"
+          (cd out/data && zip -q -r ../predictions.zip .)
+          gcloud storage cp --cache-control=no-cache out/predictions.zip "gs://$PREDICTIONS_BUCKET/predictions.zip"
+          echo "published $(find out/data -name '*.json' | wc -l) files to gs://$PREDICTIONS_BUCKET/predictions.zip"
 
   alert:
     needs: [plan, export]

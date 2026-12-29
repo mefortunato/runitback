@@ -36,6 +36,59 @@ def test_without_exported_predictions_data_paths_404(tmp_path, monkeypatch):
     assert c.get("/nfl").text == "<html>app</html>"
 
 
+def _zip(path, files):
+    import zipfile
+
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, text in files.items():
+            z.writestr(name, text)
+
+
+def test_predictions_from_a_zip(tmp_path, monkeypatch):
+    path = tmp_path / "predictions.zip"
+    _zip(path, {"sports.json": "[1]", "nfl/upcoming.json": '{"a": 1}'})
+    _app(tmp_path, monkeypatch, predictions=False)
+    monkeypatch.setenv("RUNITBACK_PREDICTIONS", str(path))
+    import runitback.server as server
+    c = TestClient(importlib.reload(server).app)
+    r = c.get("/data/nfl/upcoming.json")
+    assert r.json() == {"a": 1}
+    assert r.headers["cache-control"] == "no-cache"
+    assert r.headers["content-type"] == "application/json"
+    cached = c.get("/data/nfl/upcoming.json", headers={"If-None-Match": r.headers["etag"]})
+    assert cached.status_code == 304 and not cached.content
+    for missing in ("/data/nfl/odds.json", "/data/nfl", "/data/nfl/", "/data/"):
+        assert c.get(missing).status_code == 404
+    assert c.get("/nfl").text == "<html>app</html>"
+
+
+def test_predictions_zip_reloads_and_survives_bad_versions(tmp_path):
+    from runitback.predictions import PredictionsArchive
+
+    path = tmp_path / "predictions.zip"
+    c = TestClient(PredictionsArchive(path, check_seconds=0))
+    assert c.get("/sports.json").status_code == 404     # nothing published yet
+    _zip(path, {"sports.json": "[1]"})
+    assert c.get("/sports.json").json() == [1]
+    _zip(path, {"sports.json": "[1, 2]"})
+    assert c.get("/sports.json").json() == [1, 2]
+    path.write_bytes(b"not a zip")
+    assert c.get("/sports.json").json() == [1, 2]
+    path.unlink()
+    assert c.get("/sports.json").json() == [1, 2]
+
+
+def test_predictions_zip_is_not_touched_between_checks(tmp_path):
+    from runitback.predictions import PredictionsArchive
+
+    path = tmp_path / "predictions.zip"
+    _zip(path, {"sports.json": "[1]"})
+    c = TestClient(PredictionsArchive(path, check_seconds=3600))
+    assert c.get("/sports.json").json() == [1]
+    _zip(path, {"sports.json": "[1, 2]"})
+    assert c.get("/sports.json").json() == [1]
+
+
 def test_every_ported_sport_has_pages(tmp_path, monkeypatch):
     c = _app(tmp_path, monkeypatch)
     data = tmp_path / "predictions"
