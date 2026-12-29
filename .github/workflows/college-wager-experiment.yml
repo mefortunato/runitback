@@ -104,6 +104,8 @@ jobs:
           retention-days: 7
 
   values:
+    permissions:
+      contents: write # the player-value-fits release
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -128,10 +130,17 @@ jobs:
           CBBD_API_KEY: ${{ secrets.CBBD_API_KEY }}
         run: runitback college cbbd --season 2024 --season 2025 --season 2026 --season 2027
       - name: Weekly values and pv.parquet (both rotations; the swap test reads 2026's weekly fits)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # the adjusted plus-minus fits (men's): the second rotation reuses the first's, and a later run
+          # reuses this one's on an exact match (Train does not build them, so this workflow keeps them)
+          source scripts/ci/release.sh
+          use_fit_cache $G
           runitback college player-values --gender $G --fits-season 2026
           runitback college player-values --gender $G --out player_values/${G}_prev \
             --lineups data/$G/processed/projected_lineups_previous.parquet
+          publish_fit_cache $G
           python - <<EOF
           import pandas as pd
           for d in ("$G", "${G}_prev"):

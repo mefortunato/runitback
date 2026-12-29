@@ -17,8 +17,8 @@
 # injury report) are rebuilt below, and the lineup editor and players page read them. The WNBA's
 # (W2) are rebuilt the same way, once Train has published the WNBA. So are the NHL's (H6), once Train has
 # published it: the play-by-play, events and lineups (with the upcoming games' projection) are rebuilt,
-# and the weekly fits Train kept (the `player-values-nhl` release) are reused, so only the weeks since
-# are fit.
+# and every sport reuses the weekly fits Train kept (the `player-value-fits` release,
+# runitback.core.fit_cache), so only new or changed weeks are fit.
 #
 # College football is exported from the same webdata: the folds' newly played games are embedded and
 # keyed for the wager model, and the quarterback values rebuilt (depth is not needed: the projected
@@ -193,13 +193,18 @@ jobs:
           runitback nfl foundation --root "$RUNITBACK_NFL_FOUNDATION" --existing --threads $(nproc)
       - name: Player values (latest depth charts and injury reports)
         if: matrix.sport == 'nfl'
-        run: runitback nfl player-values --out "$RUNITBACK_NFL_PLAYER_VALUES"
+        run: |
+          source scripts/ci/release.sh
+          use_fit_cache nfl
+          runitback nfl player-values --out "$RUNITBACK_NFL_PLAYER_VALUES"
       - name: NBA player values (rotations from rosters and the injury report)
         if: matrix.sport == 'nba'
         run: |
           runitback nba download --start 2015 --end 2027
           runitback nba players --start 2015 --end 2027
           runitback nba lineups --live
+          source scripts/ci/release.sh
+          use_fit_cache nba
           runitback nba player-values --start 2015 --end 2027 --out "$RUNITBACK_NBA_PLAYER_VALUES" \
             --lineups data/nba/processed/projected_lineups.parquet \
             --upcoming data/nba/processed/projected_lineups_upcoming.parquet
@@ -209,6 +214,8 @@ jobs:
           runitback wnba download --start 2006 --end 2027
           runitback wnba players --start 2006 --end 2027
           runitback wnba lineups --live
+          source scripts/ci/release.sh
+          use_fit_cache wnba
           runitback wnba player-values --start 2006 --end 2027 --out "$RUNITBACK_WNBA_PLAYER_VALUES" \
             --lineups data/wnba/processed/projected_lineups.parquet \
             --upcoming data/wnba/processed/projected_lineups_upcoming.parquet
@@ -218,12 +225,13 @@ jobs:
           runitback nhl download --start 2011 --end 2027
           runitback nhl events --start 2011 --end 2027
           runitback nhl lineups --live
-          # Train's weekly fits: only the weeks since are fit (one at a time: a fit peaks at about 7 GB)
+          # Train's weekly fits, so only the weeks since are fit (one at a time: a fit peaks at about
+          # 8 GB). A full refit takes over 2 hours, longer than this job: a week whose data was corrected
+          # since keeps its cached fit, with a warning, until Train refits it
           source scripts/ci/release.sh
-          fetch_asset player-values-nhl nhl-fits.tar.gz dl/nhl
-          mkdir -p dl/nhl/fits && tar -xzf dl/nhl/nhl-fits.tar.gz -C dl/nhl/fits
-          runitback nhl player-values --start 2011 --end 2027 --jobs 1 --out "$RUNITBACK_NHL_PLAYER_VALUES" \
-            --upcoming data/nhl/processed/projected_lineups_upcoming.parquet --reuse dl/nhl/fits
+          use_fit_cache nhl
+          RUNITBACK_FIT_CACHE_STALE=1 runitback nhl player-values --start 2011 --end 2027 --jobs 1 \
+            --out "$RUNITBACK_NHL_PLAYER_VALUES" --upcoming data/nhl/processed/projected_lineups_upcoming.parquet
       - name: Women's college player values (rotations from rosters for upcoming games)
         if: matrix.sport == 'wcbb'
         run: |
@@ -259,6 +267,7 @@ jobs:
           seasons=""
           for d in "$RUNITBACK_CFB_FOUNDATION"/fold*; do seasons="$seasons --season ${d##*fold}"; done
           runitback cfb wager-embeddings --root "$RUNITBACK_CFB_FOUNDATION" $seasons --end "$end"
+          use_fit_cache cfb
           runitback cfb player-values --start 2012 --end "$end" --jobs $(nproc) --out "$RUNITBACK_CFB_PLAYER_VALUES"
           mkdir -p data/cfb/espn_cache
           fetch_asset cfb-espn-cache cfb-espn-cache.tar.gz dl/cfb

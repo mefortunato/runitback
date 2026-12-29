@@ -646,10 +646,7 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
                                                                                "shots.parquet"),
                       upcoming: Path = typer.Option(None, help="projected lineups of the upcoming games (`runitback "
                                                     "nhl lineups --live`'s projected_lineups_upcoming.parquet): "
-                                                    "their rows are added to pv.parquet"),
-                      reuse: Path = typer.Option(None, help="an earlier output directory: its final weekly fits "
-                                                 "(fits.parquet, goalie_fits.parquet) are reused and only the "
-                                                 "other weeks fit. Same settings and seasons only")):
+                                                    "their rows are added to pv.parquet")):
     """Weekly expected-goals adjusted plus-minus per shift segment, goalies' goals saved above expected,
     and each team-game's lineup values from H3's projected lineups (pv.parquet with the previous
     starter, pv_actual.parquet with the actual one; fits.parquet, goalie_fits.parquet, usage.json,
@@ -676,14 +673,8 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
         typer.echo(f"{proj_path} missing (`runitback nhl lineups`): previous-game lineups rebuilt from the segments")
     lineups = pv.from_projected(proj, "prev") if proj is not None else None
     up = pd.read_parquet(upcoming) if upcoming and upcoming.exists() else None
-    prior = None
-    if reuse and (reuse / "fits.parquet").exists() and (reuse / "goalie_fits.parquet").exists():
-        prior = tuple(pd.read_parquet(reuse / f) for f in ("fits.parquet", "goalie_fits.parquet"))
-        if not all("final" in d for d in prior):
-            typer.echo(f"{reuse}: fits without the `final` column (an older build): not reused")
-            prior = None
     gv = pv.game_table(seg, shots, games, players, first_season, jobs or os.cpu_count() or 1, lineups=lineups,
-                       upcoming=up, reuse=prior)
+                       upcoming=up)
     gv.pv = pv.to_wager_teams(gv.pv)
     pv.write_game_table(gv, out, players)
     if proj is not None:   # (b) the actual starter, known at puck drop (H3's documented leak)

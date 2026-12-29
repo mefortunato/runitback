@@ -227,7 +227,7 @@ def upcoming_frame(seg, games, players, days_after=10):
     return pd.concat(rows, ignore_index=True)
 
 
-def test_game_table_upcoming_games_and_fit_reuse(league, tmp_path):
+def test_game_table_upcoming_games_and_fit_cache(league, tmp_path, monkeypatch):
     seg, shots, games, players, _, _, _ = league
     cfg = apm_config(lam=3, min_toi=200)
     kw = dict(first_season=2023, jobs=1, cfg=cfg, goalie_shrink=200)
@@ -240,27 +240,15 @@ def test_game_table_upcoming_games_and_fit_reuse(league, tmp_path):
     pd.testing.assert_frame_equal(played, base.pv.sort_values(key).reset_index(drop=True))   # unchanged
     new = gv.pv[gv.pv.game_id >= 3_000_000_000].set_index(key)
     assert len(new) == 4 and (new[["_pv_0", "_pv_4"]].abs() > 0).any(axis=None)
-    # the upcoming week's fit sees every segment (its Monday is after the last day) and is not final
+    # the upcoming week's fit sees every segment (its Monday is after the last day): cached as partial
     w = week_start(day_number(up.game_date.iloc[0]))
-    assert w > gv.last_t and w in gv.fits
-    write_game_table(gv, tmp_path / "a")
-    fits, gfits = (pd.read_parquet(tmp_path / "a" / f) for f in ("fits.parquet", "goalie_fits.parquet"))
-    assert not fits[fits.before == w].final.any() and fits[fits.before < gv.last_t].final.all()
-    # reusing the final fits gives the same table
-    again = game_table(seg, shots, games, players, upcoming=up, reuse=(fits, gfits), **kw)
-    pd.testing.assert_frame_equal(again.pv, gv.pv)
-    assert set(again.fits) == set(gv.fits)
-    # and the reused fits are really used: change one final week's goalie values and its games change
-    w0 = sorted(gfits.before.unique())[3]
-    bumped = gfits.assign(value_shot=np.where(gfits.before == w0, gfits.value_shot + 0.05, gfits.value_shot))
-    other = game_table(seg, shots, games, players, upcoming=up, reuse=(fits, bumped), **kw)
-    t = games.set_index("game_id").game_date.map(lambda d: week_start(day_number(d)))
-    in_w0 = other.pv.game_id.map(t).eq(w0)
-    assert in_w0.any()
-    a, b = other.pv.loc[in_w0, "_pv_4"].to_numpy(), gv.pv.loc[in_w0, "_pv_4"].to_numpy()
-    assert (a >= b - 1e-6).all() and (a > b + 1e-3).any()
-    np.testing.assert_allclose(other.pv.loc[~in_w0 & (other.pv.game_id < 3_000_000_000), "_pv_4"],
-                               gv.pv.loc[~in_w0 & (gv.pv.game_id < 3_000_000_000), "_pv_4"])
+    assert w in gv.fits
+    monkeypatch.setenv("RUNITBACK_FIT_CACHE", str(tmp_path / "cache"))
+    first = game_table(seg, shots, games, players, upcoming=up, **kw)
+    cached = game_table(seg, shots, games, players, upcoming=up, **kw)
+    pd.testing.assert_frame_equal(first.pv, gv.pv)
+    pd.testing.assert_frame_equal(cached.pv, gv.pv)
+    assert list((tmp_path / "cache").glob(f"*-{w}-*.partial.parquet"))
 
 
 def test_to_wager_teams():

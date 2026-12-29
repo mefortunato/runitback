@@ -441,7 +441,6 @@ class GameValues:
     goalie_fits: dict         # {before (day): goalie values table}
     latest: pd.DataFrame      # the most recent skater fit
     latest_goalies: pd.DataFrame
-    last_t: int = 0           # the last day with segments: a week's fit is final once its Monday is <= it
     upcoming: int = 0         # upcoming team-games in ``pv``
 
 
@@ -467,8 +466,7 @@ def from_projected(proj: pd.DataFrame, goalie: str = "prev") -> pd.DataFrame:
 def game_table(seg: pd.DataFrame, shots: pd.DataFrame, games: pd.DataFrame, players: pd.DataFrame,
                first_season: int = 2013, jobs: int = 4, lineups: pd.DataFrame | None = None,
                cfg: APMConfig | None = None, goalie_shrink: float = GOALIE_SHRINK,
-               fitted: GameValues | None = None, upcoming: pd.DataFrame | None = None,
-               reuse: tuple[pd.DataFrame, pd.DataFrame] | None = None) -> GameValues:
+               fitted: GameValues | None = None, upcoming: pd.DataFrame | None = None) -> GameValues:
     """Leak-free weekly values for every week from ``first_season`` (each fit on the segments and shots
     before its Monday) and each team-game's ``_pv_*`` columns from its projected lineup, in goals per
     game over replacement:
@@ -484,11 +482,7 @@ def game_table(seg: pd.DataFrame, shots: pd.DataFrame, games: pd.DataFrame, play
 
     ``upcoming``: H3's projection of games not played yet (``projected_lineups_upcoming.parquet``,
     :func:`runitback.nhl.data.lineups.upcoming_lineups`), given rows like the played games': the fit of their
-    week (on everything before its Monday), changes vs the team's last games.
-
-    ``reuse``: an earlier run's ``fits.parquet`` and ``goalie_fits.parquet`` (:func:`write_game_table`): their
-    final weeks (fit once the data had reached the week's Monday, so a refit would be the same) are taken
-    as they are and only the other weeks are fit. Only reuse fits made with the same settings and seasons."""
+    week (on everything before its Monday), changes vs the team's last games."""
     cfg = cfg or apm_config()
     group_of = player_groups(players)
     events = events_from(seg, group_of)
@@ -505,26 +499,16 @@ def game_table(seg: pd.DataFrame, shots: pd.DataFrame, games: pd.DataFrame, play
         ut["t"] = ut.game_date.map(day_number)
         tg = pd.concat([tg, ut], ignore_index=True)
     tg["before"] = tg.t.map(week_start)
-    first_t, last_t = int(events.frame.t.min()), int(events.frame.t.max())
+    first_t = int(events.frame.t.min())
     weeks = sorted(w for w in set(tg.before) if w > first_t)
     season_at = tg.groupby("before").season.min().to_dict()
     if fitted is not None:
         fits, gfits = fitted.fits, fitted.goalie_fits
     else:
-        fits, gfits = {}, {}
-        if reuse is not None:
-            rf, rg = reuse
-            ok = (set(rf.loc[rf.final, "before"]) & set(rg.loc[rg.final, "before"])) & set(weeks)
-            fits = {int(w): d.drop(columns=["before", "final"]).reset_index(drop=True)
-                    for w, d in rf[rf.before.isin(ok)].groupby("before")}
-            gfits = {int(w): d.drop(columns=["before", "final"]).reset_index(drop=True)
-                     for w, d in rg[rg.before.isin(ok)].groupby("before")}
-        todo = [w for w in weeks if w not in fits]
-        log.info("%d segment rows; fitting %d weeks (%d reused)", len(events.frame), len(todo), len(fits))
-        new = fit_weekly(events, cfg, todo, lambda w: season_at[w], jobs) if todo else []
-        fits |= {w: f.rename(columns={"events": "toi", "value": "value_60"}) for w, f in zip(todo, new)}
-        gfits |= {w: goalie_values(shots, w, season_at[w], goalie_shrink, cfg.window, cfg.decay) for w in todo}
-        fits, gfits = dict(sorted(fits.items())), dict(sorted(gfits.items()))
+        log.info("%d segment rows; %d weekly fits", len(events.frame), len(weeks))
+        new = fit_weekly(events, cfg, weeks, lambda w: season_at[w], jobs)
+        fits = {w: f.rename(columns={"events": "toi", "value": "value_60"}) for w, f in zip(weeks, new)}
+        gfits = {w: goalie_values(shots, w, season_at[w], goalie_shrink, cfg.window, cfg.decay) for w in weeks}
     vals = {w: dict(zip(zip(f.side, f.player_id), f.value_60)) for w, f in fits.items()}
     gvals = {w: dict(zip(f.player_id.astype(int), f.value_shot)) for w, f in gfits.items()}
 
@@ -561,7 +545,7 @@ def game_table(seg: pd.DataFrame, shots: pd.DataFrame, games: pd.DataFrame, play
     pv = pd.DataFrame(rows, columns=["game_id", "team", *PV_COLUMNS])
     pv[PV_COLUMNS] = pv[PV_COLUMNS].astype(np.float32)
     n_up = int(pv.game_id.isin(ut.game_id).sum()) if up_lu is not None else 0
-    return GameValues(pv, use, fits, gfits, fits[weeks[-1]], gfits[weeks[-1]], last_t, n_up)
+    return GameValues(pv, use, fits, gfits, fits[weeks[-1]], gfits[weeks[-1]], n_up)
 
 
 def to_wager_teams(pv: pd.DataFrame) -> pd.DataFrame:
@@ -574,17 +558,16 @@ def to_wager_teams(pv: pd.DataFrame) -> pd.DataFrame:
 
 def write_game_table(gv: GameValues, out: Path, players: pd.DataFrame | None = None) -> None:
     """``<out>/pv.parquet`` (the wager model's lineup table), ``fits.parquet`` / ``goalie_fits.parquet``
-    (every weekly fit, keyed by ``before``: the day it was fit before; ``final``: fit once the data had reached
-    that day, so ``game_table(reuse=...)`` can take it as it is), ``usage.json`` (minutes per slot and a
+    (every weekly fit, keyed by ``before``: the day it was fit before), ``usage.json`` (minutes per slot and a
     starter's shots faced, by season) and ``values_latest.csv`` (the latest fit: every skater's value per
     60 and per game in the top slot of his group, offense and defense, and every goalie's per shot and
     per game)."""
     out.mkdir(parents=True, exist_ok=True)
     gv.pv.to_parquet(out / "pv.parquet", index=False)
-    pd.concat([f.assign(before=w, final=w <= gv.last_t) for w, f in gv.fits.items()], ignore_index=True).to_parquet(
+    pd.concat([f.assign(before=w) for w, f in gv.fits.items()], ignore_index=True).to_parquet(
         out / "fits.parquet", index=False)
-    pd.concat([f.assign(before=w, final=w <= gv.last_t) for w, f in gv.goalie_fits.items()],
-              ignore_index=True).to_parquet(out / "goalie_fits.parquet", index=False)
+    pd.concat([f.assign(before=w) for w, f in gv.goalie_fits.items()], ignore_index=True).to_parquet(
+        out / "goalie_fits.parquet", index=False)
     (out / "usage.json").write_text(json.dumps({"toi": {str(k): v for k, v in gv.usage.toi.items()},
                                                 "shots": {str(k): v for k, v in gv.usage.shots.items()}}))
     last = max(gv.usage.toi)

@@ -110,7 +110,11 @@ jobs:
           runitback cfb players --start 2012 --end $LAST_SEASON
           ls -la data/cfb/processed
       - name: Weekly quarterback values and each team-game's projected-starter terms (pv.parquet)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          source scripts/ci/release.sh   # weekly fits Train cached, on an exact match
+          use_fit_cache cfb
           runitback cfb player-values --start 2012 --end $LAST_SEASON --jobs $(nproc) --out player_values/cfb
           python - <<'PY'
           import pandas as pd

@@ -37,7 +37,10 @@ ID. Read the plan's sections 1–3 and 6, and `experiments/nfl/README.md`, befor
 - **No result data in git.** Experiment outputs (CSV, parquet, JSON) are uploaded as workflow
   artifacts, never committed (`.gitignore` blocks `experiments/**/*.csv` etc.). Workflows rebuild
   their inputs from the public sources in the same run; follow
-  `.github/workflows/nfl-experiment-inputs.yml`. Don't download artifacts of earlier runs.
+  `.github/workflows/nfl-experiment-inputs.yml`. Don't download artifacts of earlier runs. The one
+  exception is the weekly player-value fit cache (`runitback.core.fit_cache`, the `player-value-fits`
+  release): a fit is reused only when its settings and input data match exactly. Only the site refresh
+  may use a fit whose data has since changed (`RUNITBACK_FIT_CACHE_STALE`, NHL).
 - **Heavy training** (foundation folds, multi-seed backtests) runs in GitHub Actions matrix jobs,
   modeled on `.github/workflows/foundation-experiment.yml`, not in a session's container.
 - **Workflow triggers cost hours.** Pushing to a `claude/**` branch a change to an experiment's
