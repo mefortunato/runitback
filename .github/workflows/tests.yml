@@ -38,7 +38,7 @@ jobs:
       - name: Install
         run: |
           pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[data,dev,wager]"
+          pip install -e ".[data,dev,tune,wager]"
       - run: pytest -q --durations=10 ${{ matrix.args }}
 
   web:
