@@ -3,7 +3,7 @@
 Routes: /api/nfl/..., /api/cfb/... and /api/nba/... for the sports with a play-by-play generator (the NFL routes
 are also served at /api/... for clients written before the NBA was added), /api/sports listing
 every sport the site has pages for (:data:`SPORTS`), /data/... for the precomputed predictions pages'
-JSON (`runitback-wager web export`; from $RUNITBACK_PREDICTIONS when set, so the data can be
+JSON (`runitback-wager web export`; from $RUNITBACK_PREDICTIONS, a directory or a zip, when set, so the data can be
 refreshed without rebuilding the web app, else from the web build) and the single-page web app for
 every other path.
 Run with `runitback serve` or `uvicorn runitback.server:app`.
@@ -26,6 +26,8 @@ import anyio
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+
+from .predictions import PredictionsArchive
 
 log = logging.getLogger(__name__)
 
@@ -124,9 +126,12 @@ def sports():
 app.mount("/api", _lazy_api)  # after /api/sports, which stays cheap: it needs no model
 
 PREDICTIONS = os.environ.get("RUNITBACK_PREDICTIONS")
-if PREDICTIONS and Path(PREDICTIONS).is_dir():
-    # In production a Cloud Storage bucket mounted read-only into the Cloud Run service, which the
-    # Refresh predictions workflow rewrites several times a week (see README, "Predictions data").
+if PREDICTIONS and PREDICTIONS.endswith(".zip"):
+    # In production: one object in a Cloud Storage bucket mounted read-only into the Cloud Run
+    # service, which the Refresh predictions workflow replaces (see docs/predictions.md). It may
+    # not exist yet.
+    app.mount("/data", PredictionsArchive(PREDICTIONS), name="predictions")
+elif PREDICTIONS and Path(PREDICTIONS).is_dir():
     app.mount("/data", StaticFiles(directory=PREDICTIONS), name="predictions")
 
 

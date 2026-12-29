@@ -18,10 +18,10 @@ if [[ -n "${PREDICTIONS_BUCKET:-}" ]]; then
   PREDICTIONS_FLAGS=(
     --execution-environment gen2
     --clear-volumes
-    --add-volume "name=predictions,type=cloud-storage,bucket=$PREDICTIONS_BUCKET,readonly=true,mount-options=implicit-dirs;metadata-cache-ttl-secs=60"
+    --add-volume "name=predictions,type=cloud-storage,bucket=$PREDICTIONS_BUCKET,readonly=true,mount-options=metadata-cache-ttl-secs=300"
     --clear-volume-mounts
     --add-volume-mount "volume=predictions,mount-path=/mnt/predictions"
-    --update-env-vars RUNITBACK_PREDICTIONS=/mnt/predictions
+    --update-env-vars RUNITBACK_PREDICTIONS=/mnt/predictions/predictions.zip
   )
 fi
 
