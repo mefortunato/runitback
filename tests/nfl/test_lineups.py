@@ -485,7 +485,7 @@ def test_all_effects_are_additive_per_player_at_every_position():
                                     player_dim=8, who_head=True, all_effects=True, lineup_weight=1.0, effect_dim=8))
     for p_ in (m.fx.out_r.weight, m.fx.out_y.weight):      # zero at init; give them a value to test
         torch.nn.init.normal_(p_)
-    m.eval()
+    m.eval().double()   # effects of tens of points: float32 differences are only good to about 1e-5
     groups = ["QB", "RB", "WR", "WR", "WR", "TE", "OL", "OL", "OL", "OL", "OL",
               "DL", "DL", "DL", "DL", "LB", "LB", "DB", "DB", "DB", "DB", "LB"]
     grp = torch.tensor([[GI[g] + 1 for g in groups]] * 2)
@@ -509,7 +509,7 @@ def test_all_effects_are_additive_per_player_at_every_position():
                                   atol=1e-5)
         empty = m.all_result_effect(pers * 0, grp, t, hd)
         assert empty.abs().sum() == 0                       # unknown personnel: no effect
-    m.train()
+    m.float().train()
     B, T = 1, 2
     feats = {f: torch.zeros(B, T, dtype=torch.long) for f in m.emb}
     feats["phase"] = torch.full((B, T), 2)

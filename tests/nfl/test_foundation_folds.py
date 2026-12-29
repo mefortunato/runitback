@@ -92,7 +92,10 @@ def _frame(path: Path) -> dict[str, np.ndarray]:
 
 def _npz(path: Path) -> dict[str, np.ndarray]:
     with np.load(path) as f:
-        return {k: f[k] for k in f.files}
+        out = {k: f[k] for k in f.files}
+    # directions with no variance (two of the 32 inputs are redundant) are arbitrary
+    out["components"][out["explained"] < 1e-9] = 0
+    return out
 
 
 def _ckpt(path: Path) -> dict[str, np.ndarray]:
