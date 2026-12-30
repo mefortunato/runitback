@@ -4,7 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from runitback.core.player_values import fit_apm
+from runitback.core.exact_values import fit_weekly_exact
+from runitback.core.player_values import Events, fit_apm
 from runitback.nhl.data.events import normalize
 from runitback.nhl.player_values import (
     MAX_SKATERS, SEG_COLUMNS, START_DZ, START_FLY, START_NZ, START_OZ, apm_config, day_number, events_from,
@@ -192,8 +193,16 @@ def test_game_table_layout_and_leakage(league):
     g = games[games.season == 2023].sort_values("game_date").iloc[30]
     w = week_start(day_number(g.game_date))
     assert w in gv.fits
-    want = fit_apm(events_from(seg, group_of(players)), cfg, w, 2023)
-    np.testing.assert_allclose(gv.fits[w].value_60.to_numpy(), want.value.to_numpy())
+    ev = events_from(seg, group_of(players))
+    # no leakage: a fit that is only handed the segments before that Monday gives the same values
+    past = Events(ev.frame[ev.frame.t < w].reset_index(drop=True),
+                  {k: v[ev.frame.t.to_numpy() < w] for k, v in ev.sides.items()}, ev.ids, ev.group)
+    assert 0 < len(past.frame) < len(ev.frame)
+    want = fit_weekly_exact(past, cfg, [w], lambda _: 2023, stop="lsqr")[0]
+    # (atol: game_table adds its sums week by week, so they round differently; a leaked week moves ~0.1)
+    np.testing.assert_allclose(gv.fits[w].value_60.to_numpy(), want.value.to_numpy(), atol=1e-6)
+    # and the default (stopped) solver stays close to LSQR's
+    np.testing.assert_allclose(want.value.to_numpy(), fit_apm(ev, cfg, w, 2023).value.to_numpy(), atol=1e-5)
     # usage: top-line minutes over the fourth line's, and 2023 uses 2022's
     assert gv.usage.toi[2023] == gv.usage.toi[2022] and gv.usage.toi[2023]["F"][0] > gv.usage.toi[2023]["F"][12]
     assert gv.usage.shots[2023] == pytest.approx(30.0)
