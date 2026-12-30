@@ -28,9 +28,12 @@
 # expected-goals plus-minus and goalies' goals saved above expected, refit weekly, summed over each team's
 # projected lineup; `runitback nhl download | events | lineups --live | player-values`), trained with
 # RUNITBACK_NHL_PLAYER_VALUES set (runitback.wager.nhl). The upcoming games' lineups are each team's last
-# game with its starter in net. A weekly fit takes about 15 s and the full history about 2 hours.
+# game with its starter in net. A weekly fit takes about 15 s and the full history about 2 hours, so the
+# `player-values-nhl` release keeps the fits (nhl-fits.tar.gz): a build reuses the final weeks
+# (`--reuse`) and fits only the new ones, then publishes them again for the next build and for Refresh
+# predictions.
 #
-# Every sport's weekly player-value fits (NFL, NBA, WNBA, NHL, CFB) are cached in the `player-value-fits`
+# The other weekly player-value fits (NFL, NBA, WNBA, CFB) are cached in the `player-value-fits`
 # release (runitback.core.fit_cache): a build reads them, fits only the new or changed weeks, and
 # publishes them for the next build, Refresh predictions and the experiments.
 #
@@ -486,12 +489,22 @@ jobs:
         runitback nhl download --start 2011 --end 2027
         runitback nhl events --start 2011 --end 2027
         runitback nhl lineups --live
-        # one fit at a time: a fit peaks at about 8 GB
+        # the weekly fits of the last build: its final weeks are reused, the rest fit (one at a time:
+        # a fit peaks at about 7 GB)
         source scripts/ci/release.sh
-        use_fit_cache nhl
+        mkdir -p dl/nhl/fits
+        if release_assets player-values-nhl | grep -qx nhl-fits.tar.gz; then
+          fetch_asset player-values-nhl nhl-fits.tar.gz dl/nhl
+          tar -xzf dl/nhl/nhl-fits.tar.gz -C dl/nhl/fits
+        fi
         runitback nhl player-values --start 2011 --end 2027 --jobs 1 --out player_values/nhl \
-          --upcoming data/nhl/processed/projected_lineups_upcoming.parquet
-        publish_fit_cache nhl
+          --upcoming data/nhl/processed/projected_lineups_upcoming.parquet --reuse dl/nhl/fits
+        tar -czf nhl-fits.tar.gz -C player_values/nhl fits.parquet goalie_fits.parquet
+        gh release view player-values-nhl >/dev/null 2>&1 || gh release create player-values-nhl \
+          --title "NHL weekly player-value fits" --latest=false \
+          --notes "Every weekly skater and goalie fit (runitback nhl player-values), so a build refits only the new weeks (--reuse). Written by Train predictions; Refresh predictions reads it." \
+          || gh release view player-values-nhl >/dev/null
+        gh release upload player-values-nhl nhl-fits.tar.gz --clobber
       inputs_paths: |
         player_values/nhl
       max_new_seasons: ${{ inputs.max_new_seasons_nhl || inputs.max_new_seasons }}

@@ -4,7 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from runitback.core.player_values import fit_apm
+from runitback.core.exact_values import fit_weekly_exact
+from runitback.core.player_values import Events, fit_apm
 from runitback.nhl.data.events import normalize
 from runitback.nhl.player_values import (
     MAX_SKATERS, SEG_COLUMNS, START_DZ, START_FLY, START_NZ, START_OZ, apm_config, day_number, events_from,
@@ -192,8 +193,16 @@ def test_game_table_layout_and_leakage(league):
     g = games[games.season == 2023].sort_values("game_date").iloc[30]
     w = week_start(day_number(g.game_date))
     assert w in gv.fits
-    want = fit_apm(events_from(seg, group_of(players)), cfg, w, 2023)
-    np.testing.assert_allclose(gv.fits[w].value_60.to_numpy(), want.value.to_numpy())
+    ev = events_from(seg, group_of(players))
+    # no leakage: a fit that is only handed the segments before that Monday gives the same values
+    past = Events(ev.frame[ev.frame.t < w].reset_index(drop=True),
+                  {k: v[ev.frame.t.to_numpy() < w] for k, v in ev.sides.items()}, ev.ids, ev.group)
+    assert 0 < len(past.frame) < len(ev.frame)
+    want = fit_weekly_exact(past, cfg, [w], lambda _: 2023, stop="lsqr")[0]
+    # (atol: game_table adds its sums week by week, so they round differently; a leaked week moves ~0.1)
+    np.testing.assert_allclose(gv.fits[w].value_60.to_numpy(), want.value.to_numpy(), atol=1e-6)
+    # and the default (stopped) solver stays close to LSQR's
+    np.testing.assert_allclose(want.value.to_numpy(), fit_apm(ev, cfg, w, 2023).value.to_numpy(), atol=1e-5)
     # usage: top-line minutes over the fourth line's, and 2023 uses 2022's
     assert gv.usage.toi[2023] == gv.usage.toi[2022] and gv.usage.toi[2023]["F"][0] > gv.usage.toi[2023]["F"][12]
     assert gv.usage.shots[2023] == pytest.approx(30.0)
@@ -227,7 +236,7 @@ def upcoming_frame(seg, games, players, days_after=10):
     return pd.concat(rows, ignore_index=True)
 
 
-def test_game_table_upcoming_games_and_fit_cache(league, tmp_path, monkeypatch):
+def test_game_table_upcoming_games_and_fit_reuse(league, tmp_path):
     seg, shots, games, players, _, _, _ = league
     cfg = apm_config(lam=3, min_toi=200)
     kw = dict(first_season=2023, jobs=1, cfg=cfg, goalie_shrink=200)
@@ -240,15 +249,27 @@ def test_game_table_upcoming_games_and_fit_cache(league, tmp_path, monkeypatch):
     pd.testing.assert_frame_equal(played, base.pv.sort_values(key).reset_index(drop=True))   # unchanged
     new = gv.pv[gv.pv.game_id >= 3_000_000_000].set_index(key)
     assert len(new) == 4 and (new[["_pv_0", "_pv_4"]].abs() > 0).any(axis=None)
-    # the upcoming week's fit sees every segment (its Monday is after the last day): cached as partial
+    # the upcoming week's fit sees every segment (its Monday is after the last day) and is not final
     w = week_start(day_number(up.game_date.iloc[0]))
-    assert w in gv.fits
-    monkeypatch.setenv("RUNITBACK_FIT_CACHE", str(tmp_path / "cache"))
-    first = game_table(seg, shots, games, players, upcoming=up, **kw)
-    cached = game_table(seg, shots, games, players, upcoming=up, **kw)
-    pd.testing.assert_frame_equal(first.pv, gv.pv)
-    pd.testing.assert_frame_equal(cached.pv, gv.pv)
-    assert list((tmp_path / "cache").glob(f"*-{w}-*.partial.parquet"))
+    assert w > gv.last_t and w in gv.fits
+    write_game_table(gv, tmp_path / "a")
+    fits, gfits = (pd.read_parquet(tmp_path / "a" / f) for f in ("fits.parquet", "goalie_fits.parquet"))
+    assert not fits[fits.before == w].final.any() and fits[fits.before < gv.last_t].final.all()
+    # reusing the final fits gives the same table
+    again = game_table(seg, shots, games, players, upcoming=up, reuse=(fits, gfits), **kw)
+    pd.testing.assert_frame_equal(again.pv, gv.pv)
+    assert set(again.fits) == set(gv.fits)
+    # and the reused fits are really used: change one final week's goalie values and its games change
+    w0 = sorted(gfits.before.unique())[3]
+    bumped = gfits.assign(value_shot=np.where(gfits.before == w0, gfits.value_shot + 0.05, gfits.value_shot))
+    other = game_table(seg, shots, games, players, upcoming=up, reuse=(fits, bumped), **kw)
+    t = games.set_index("game_id").game_date.map(lambda d: week_start(day_number(d)))
+    in_w0 = other.pv.game_id.map(t).eq(w0)
+    assert in_w0.any()
+    a, b = other.pv.loc[in_w0, "_pv_4"].to_numpy(), gv.pv.loc[in_w0, "_pv_4"].to_numpy()
+    assert (a >= b - 1e-6).all() and (a > b + 1e-3).any()
+    np.testing.assert_allclose(other.pv.loc[~in_w0 & (other.pv.game_id < 3_000_000_000), "_pv_4"],
+                               gv.pv.loc[~in_w0 & (gv.pv.game_id < 3_000_000_000), "_pv_4"])
 
 
 def test_to_wager_teams():

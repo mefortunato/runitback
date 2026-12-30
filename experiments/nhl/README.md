@@ -536,3 +536,33 @@ two-way market: implied probabilities adding up to 0.995-1.15.
   So were the past-line market tokens the production model learns from.
 - **Retrain:** the NHL's backtest seasons are rerun (no `EQUIVALENT_CODE` entry for the NHL). The H6 tables above
   were scored on the old lines and are redone by the NHL wager experiment run.
+
+## The weekly values' solver
+
+`--solver exact` (`runitback.core.exact_values`) solves the same ridge by its normal equations, adding each
+week's segments to per-season sums. `nhl-solver-experiment.yml` (run 52660917090, 2022-2026, `prod_pvc_e4`,
+4 seeds) compares it with production's LSQR, which stops at its tolerance. The values step took 283 s
+against 8,077 s. Skater values moved by a median of 0.0065 per 60 (99th percentile 0.034, max 0.14;
+their standard deviation is 0.197).
+
+| exact − LSQR, paired Brier (95% CI) | games | Δ |
+|---|---|---|
+| moneyline | 6,990 | -0.0000 ± 0.0001 |
+| total | 6,843 | +0.0002 ± 0.0001 (worse) |
+
+The swap test moves the right way for every position with both, by nearly the same amounts.
+
+A second run (52697707331, LSQR rerun as its baseline) tried `--solver stopped` (conjugate gradients on the
+same weekly sums, stopped where LSQR would) and an exact solve with twice the penalty (`--lam 600`). On
+2016-2021 segments, before the backtest, the out-of-sample squared-error gain was 0.544 for LSQR, 0.541
+stopped, 0.534 exact and 0.525 at 600 (higher is better).
+
+| minus LSQR, paired Brier (95% CI) | moneyline (6,990) | total (6,843) |
+|---|---|---|
+| stopped | +0.0000 ± 0.0001 | +0.0001 ± 0.0001 |
+| exact, penalty 600 | +0.0001 ± 0.0001 | +0.0000 ± 0.0001 |
+
+The swap test moves the right way for every position in both; the doubled penalty shrinks skater effects by
+about 10-15%. Stopped skater values differ from LSQR's by a median of 0.0006 per 60 (99th percentile 0.020).
+
+**Production** (the default of `runitback nhl player-values`): `--solver stopped`.

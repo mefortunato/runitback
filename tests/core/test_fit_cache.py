@@ -35,7 +35,6 @@ def events(n=600, seed=0, order=None, extra_player=False):
 @pytest.fixture
 def cache(tmp_path, monkeypatch):
     monkeypatch.setenv("RUNITBACK_FIT_CACHE", str(tmp_path))
-    monkeypatch.delenv("RUNITBACK_FIT_CACHE_STALE", raising=False)
     calls = []
     real = core.lsqr
 
@@ -95,17 +94,6 @@ def test_anything_the_fit_reads_changes_the_key(cache, what):
     ev, cfg = change(what)
     fit(ev, cfg)
     assert len(cache) == 2
-
-
-def test_stale_takes_a_finished_weeks_fit_but_not_a_partial_one(cache, monkeypatch):
-    done = fit(events(), before=202302, season=2023)     # the data reach past the cut-off
-    fit(events(), before=202500, season=2024)            # they don't: partial
-    monkeypatch.setenv("RUNITBACK_FIT_CACHE_STALE", "1")
-    ev, _ = change("target")
-    pd.testing.assert_frame_equal(fit(ev, before=202302, season=2023), done)
-    assert len(cache) == 2
-    fit(ev, before=202500, season=2024)
-    assert len(cache) == 3
 
 
 def test_fit_weekly_in_parallel_fills_and_reads_the_cache(cache, tmp_path):

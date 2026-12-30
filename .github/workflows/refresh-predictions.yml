@@ -17,8 +17,9 @@
 # injury report) are rebuilt below, and the lineup editor and players page read them. The WNBA's
 # (W2) are rebuilt the same way, once Train has published the WNBA. So are the NHL's (H6), once Train has
 # published it: the play-by-play, events and lineups (with the upcoming games' projection) are rebuilt,
-# and every sport reuses the weekly fits Train kept (the `player-value-fits` release,
-# runitback.core.fit_cache), so only new or changed weeks are fit.
+# and the weekly fits Train kept (the `player-values-nhl` release) are reused, so only the weeks since
+# are fit. The other sports reuse the weekly fits Train cached (the `player-value-fits` release,
+# runitback.core.fit_cache).
 #
 # College football is exported from the same webdata: the folds' newly played games are embedded and
 # keyed for the wager model, and the quarterback values rebuilt (depth is not needed: the projected
@@ -225,13 +226,12 @@ jobs:
           runitback nhl download --start 2011 --end 2027
           runitback nhl events --start 2011 --end 2027
           runitback nhl lineups --live
-          # Train's weekly fits, so only the weeks since are fit (one at a time: a fit peaks at about
-          # 8 GB). A full refit takes over 2 hours, longer than this job: a week whose data was corrected
-          # since keeps its cached fit, with a warning, until Train refits it
+          # Train's weekly fits: only the weeks since are fit (one at a time: a fit peaks at about 7 GB)
           source scripts/ci/release.sh
-          use_fit_cache nhl
-          RUNITBACK_FIT_CACHE_STALE=1 runitback nhl player-values --start 2011 --end 2027 --jobs 1 \
-            --out "$RUNITBACK_NHL_PLAYER_VALUES" --upcoming data/nhl/processed/projected_lineups_upcoming.parquet
+          fetch_asset player-values-nhl nhl-fits.tar.gz dl/nhl
+          mkdir -p dl/nhl/fits && tar -xzf dl/nhl/nhl-fits.tar.gz -C dl/nhl/fits
+          runitback nhl player-values --start 2011 --end 2027 --jobs 1 --out "$RUNITBACK_NHL_PLAYER_VALUES" \
+            --upcoming data/nhl/processed/projected_lineups_upcoming.parquet --reuse dl/nhl/fits
       - name: Women's college player values (rotations from rosters for upcoming games)
         if: matrix.sport == 'wcbb'
         run: |

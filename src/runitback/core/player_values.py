@@ -157,7 +157,7 @@ def fit_apm(events: Events, cfg: APMConfig, before: int, season: int) -> pd.Data
     tab["value"] = d * tab.side.map(signs).to_numpy(dtype=float)   # exact for signs of +-1
     tab = tab.drop(columns=["_col", "_repl"])
     if root is not None:
-        fit_cache.save(root, *key, tab, partial=bool(fr.t.max() < before))
+        fit_cache.save(root, *key, tab)
     return tab
 
 

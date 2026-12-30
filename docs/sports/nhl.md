@@ -23,8 +23,8 @@ runitback nhl player-values --start 2011 --end 2027  # → data/nhl/processed/{s
 box-score model plus each group's (F / D offense and defense, the starting goalie) change in projected-lineup
 value, 4 seeds. Train predictions (`build-nhl`) and Refresh predictions rebuild the values from the public
 sources with `RUNITBACK_NHL_PLAYER_VALUES` set; the upcoming games' lineups are each team's last game with
-its starter in net (`lineups --live`). The weekly fits are cached ([the fit cache](../training.md#the-weekly-fit-cache)),
-so a rebuild fits only the new or changed weeks. There is no lineup editor or players page for the NHL yet.
+its starter in net (`lineups --live`). The `player-values-nhl` release keeps the weekly fits, so a rebuild fits
+only the weeks since (`--reuse`). There is no lineup editor or players page for the NHL yet.
 
 Coverage (share of play events with skaters on ice for both teams, after the shift-chart fallback):
 99.9–100% in every season from 2010-11. The fallback rebuilds 176 games of 2019-20 (every event but

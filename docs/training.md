@@ -126,10 +126,9 @@ settings, the fitter and sport source files, and every event and player position
 
 Train predictions publishes the fits as `fits-<sport>.tar.gz` in the `player-value-fits` release; Refresh
 predictions and the experiment workflows download them (`use_fit_cache` in `scripts/ci/release.sh`). The
-men's college basketball experiment publishes its own, since Train does not build those values. The
-refresh sets `RUNITBACK_FIT_CACHE_STALE=1` for the NHL only: a full refit is longer than its job, so a week
-whose data was corrected keeps its cached fit, with a warning, until Train refits it.
+men's college basketball experiment publishes its own, since Train does not build those values.
 
 A change to `core/player_values.py` or to a sport's `player_values.py` invalidates that sport's entries.
-For the NHL, run Train predictions after merging such a change: until then the refresh cannot refit every
-week in time and keeps the published NHL files.
+
+The NHL is not cached: its default solver (`runitback.core.exact_values`) computes every week in a few
+minutes.
