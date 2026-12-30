@@ -47,6 +47,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ..core.exact_values import fit_weekly_exact
 from ..core.player_values import APMConfig, Events, fit_apm, fit_weekly, shrunk_rates
 from ..wager.nhl.lineup import GOALIE, LINEUP, POSITIONS
 from .data.events import LINEUP_COLS
@@ -468,7 +469,7 @@ def game_table(seg: pd.DataFrame, shots: pd.DataFrame, games: pd.DataFrame, play
                first_season: int = 2013, jobs: int = 4, lineups: pd.DataFrame | None = None,
                cfg: APMConfig | None = None, goalie_shrink: float = GOALIE_SHRINK,
                fitted: GameValues | None = None, upcoming: pd.DataFrame | None = None,
-               reuse: tuple[pd.DataFrame, pd.DataFrame] | None = None) -> GameValues:
+               reuse: tuple[pd.DataFrame, pd.DataFrame] | None = None, solver: str = "lsqr") -> GameValues:
     """Leak-free weekly values for every week from ``first_season`` (each fit on the segments and shots
     before its Monday) and each team-game's ``_pv_*`` columns from its projected lineup, in goals per
     game over replacement:
@@ -488,7 +489,9 @@ def game_table(seg: pd.DataFrame, shots: pd.DataFrame, games: pd.DataFrame, play
 
     ``reuse``: an earlier run's ``fits.parquet`` and ``goalie_fits.parquet`` (:func:`write_game_table`): their
     final weeks (fit once the data had reached the week's Monday, so a refit would be the same) are taken
-    as they are and only the other weeks are fit. Only reuse fits made with the same settings and seasons."""
+    as they are and only the other weeks are fit. Only reuse fits made with the same settings and seasons.
+
+    ``solver``: ``"lsqr"`` (production) or ``"exact"`` (:mod:`runitback.core.exact_values`, under test)."""
     cfg = cfg or apm_config()
     group_of = player_groups(players)
     events = events_from(seg, group_of)
@@ -521,7 +524,12 @@ def game_table(seg: pd.DataFrame, shots: pd.DataFrame, games: pd.DataFrame, play
                      for w, d in rg[rg.before.isin(ok)].groupby("before")}
         todo = [w for w in weeks if w not in fits]
         log.info("%d segment rows; fitting %d weeks (%d reused)", len(events.frame), len(todo), len(fits))
-        new = fit_weekly(events, cfg, todo, lambda w: season_at[w], jobs) if todo else []
+        if not todo:
+            new = []
+        elif solver == "exact":
+            new = fit_weekly_exact(events, cfg, todo, lambda w: season_at[w])
+        else:
+            new = fit_weekly(events, cfg, todo, lambda w: season_at[w], jobs)
         fits |= {w: f.rename(columns={"events": "toi", "value": "value_60"}) for w, f in zip(todo, new)}
         gfits |= {w: goalie_values(shots, w, season_at[w], goalie_shrink, cfg.window, cfg.decay) for w in todo}
         fits, gfits = dict(sorted(fits.items())), dict(sorted(gfits.items()))

@@ -649,11 +649,17 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
                                                     "their rows are added to pv.parquet"),
                       reuse: Path = typer.Option(None, help="an earlier output directory: its final weekly fits "
                                                  "(fits.parquet, goalie_fits.parquet) are reused and only the "
-                                                 "other weeks fit. Same settings and seasons only")):
+                                                 "other weeks fit. Same settings and seasons only"),
+                      solver: str = typer.Option("lsqr", help="lsqr (production) or exact: the same ridge by its "
+                                                 "normal equations, summed week by week (under test)")):
     """Weekly expected-goals adjusted plus-minus per shift segment, goalies' goals saved above expected,
     and each team-game's lineup values from H3's projected lineups (pv.parquet with the previous
     starter, pv_actual.parquet with the actual one; fits.parquet, goalie_fits.parquet, usage.json,
     values_latest.csv; runitback.nhl.player_values). Needs `runitback nhl events` and `lineups` first."""
+    if solver not in ("lsqr", "exact"):
+        raise typer.BadParameter("--solver is lsqr or exact")
+    if solver == "exact" and reuse:
+        raise typer.BadParameter("--reuse holds lsqr fits: not with --solver exact")
     import os
 
     import pandas as pd
@@ -683,7 +689,7 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
             typer.echo(f"{reuse}: fits without the `final` column (an older build): not reused")
             prior = None
     gv = pv.game_table(seg, shots, games, players, first_season, jobs or os.cpu_count() or 1, lineups=lineups,
-                       upcoming=up, reuse=prior)
+                       upcoming=up, reuse=prior, solver=solver)
     gv.pv = pv.to_wager_teams(gv.pv)
     pv.write_game_table(gv, out, players)
     if proj is not None:   # (b) the actual starter, known at puck drop (H3's documented leak)
