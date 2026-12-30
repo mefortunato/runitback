@@ -6,7 +6,9 @@ import numpy as np
 import pandas as pd
 import pytest
 import scipy.sparse as sp
+from joblib.externals.loky import get_reusable_executor
 
+from runitback.cfb.player_values import controls as cfb_controls
 from runitback.core import player_values as core
 from runitback.core.player_values import APMConfig, Events, fit_apm, fit_weekly
 from runitback.nba.player_values import _controls
@@ -35,6 +37,8 @@ def events(n=600, seed=0, order=None, extra_player=False):
 @pytest.fixture
 def cache(tmp_path, monkeypatch):
     monkeypatch.setenv("RUNITBACK_FIT_CACHE", str(tmp_path))
+    # joblib reuses its workers, which keep the environment (an earlier test's cache) they started with
+    get_reusable_executor().shutdown(wait=True)
     calls = []
     real = core.lsqr
 
@@ -104,3 +108,20 @@ def test_fit_weekly_in_parallel_fills_and_reads_the_cache(cache, tmp_path):
     for a, b in zip(first, fit_weekly(events(), cfg, weeks, lambda t: t // 100, jobs=1)):
         pd.testing.assert_frame_equal(a, b)
     assert not cache                                      # nothing fit in this process
+
+
+def test_fit_weekly_in_parallel_takes_controls_built_as_a_closure(cache, tmp_path):
+    """College football's: the workers receive the function by value, without its file name."""
+    def frame():
+        ev = events()
+        ev.frame = ev.frame.assign(down=1, distance=10, ytg=50, score_diff=0, kind=0, def_fbs=1,
+                                   dkey=ev.frame.season)
+        return ev
+
+    weeks = [202302, 202401]
+    cfg = replace(CFG, controls=cfb_controls(1.0))
+    first = fit_weekly(frame(), cfg, weeks, lambda t: t // 100, jobs=2)
+    assert len(list(tmp_path.glob("*.parquet"))) == 2
+    for a, b in zip(first, fit_weekly(frame(), cfg, weeks, lambda t: t // 100, jobs=1)):
+        pd.testing.assert_frame_equal(a, b)
+    assert not cache                                      # the serial run read the workers' entries

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import importlib
 import os
 import uuid
 from functools import lru_cache
@@ -44,7 +45,9 @@ def settings_key(cfg, season: int) -> str:
     fields = {f.name: getattr(cfg, f.name) for f in dataclasses.fields(cfg) if f.name != "controls"}
     closed = [c.cell_contents for c in getattr(cfg.controls, "__closure__", None) or ()]
     h = hashlib.sha256(_source(str(Path(__file__).parent / "player_values.py")))
-    h.update(_source(cfg.controls.__code__.co_filename))
+    # by module name, not ``__code__.co_filename``: a closure sent to a worker process is rebuilt there
+    # with the placeholder file name "<dynamic-code>"
+    h.update(_source(importlib.import_module(cfg.controls.__module__).__file__))
     h.update(repr((sorted(fields.items()), closed, int(season))).encode())
     return h.hexdigest()[:16]
 
