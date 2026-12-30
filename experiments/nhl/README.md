@@ -536,3 +536,18 @@ two-way market: implied probabilities adding up to 0.995-1.15.
   So were the past-line market tokens the production model learns from.
 - **Retrain:** the NHL's backtest seasons are rerun (no `EQUIVALENT_CODE` entry for the NHL). The H6 tables above
   were scored on the old lines and are redone by the NHL wager experiment run.
+
+## Exact solver for the weekly values (tested, not adopted)
+
+`--solver exact` (`runitback.core.exact_values`) solves the same ridge by its normal equations, adding each
+week's segments to per-season sums. `nhl-solver-experiment.yml` (run 52660917090, 2022-2026, `prod_pvc_e4`,
+4 seeds) compares it with production's LSQR, which stops at its tolerance. The values step took 283 s
+against 8,077 s. Skater values moved by a median of 0.0065 per 60 (99th percentile 0.034, max 0.14;
+their standard deviation is 0.197).
+
+| exact − LSQR, paired Brier (95% CI) | games | Δ |
+|---|---|---|
+| moneyline | 6,990 | -0.0000 ± 0.0001 |
+| total | 6,843 | +0.0002 ± 0.0001 (worse) |
+
+The swap test moves the right way for every position with both, by nearly the same amounts.
