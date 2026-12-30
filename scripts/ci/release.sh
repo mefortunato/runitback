@@ -68,3 +68,37 @@ fetch_webdata() {
   done
   rm -rf webdata && mkdir webdata && tar -xzf webdata.tar.gz -C webdata
 }
+
+# The weekly player-value fit cache (runitback.core.fit_cache): one asset a sport in the
+# `player-value-fits` release, fits-<sport>.tar.gz.
+
+# use_fit_cache <sport>: point RUNITBACK_FIT_CACHE (for the rest of this shell) at the sport's cached
+# fits, downloaded when there are any. Without them, or if the download fails, the fits are computed.
+use_fit_cache() {
+  export RUNITBACK_FIT_CACHE="$PWD/fit_cache/$1"
+  mkdir -p "$RUNITBACK_FIT_CACHE" "dl/$1"
+  local assets
+  if assets=$(release_assets player-value-fits) && grep -qx "fits-$1.tar.gz" <<<"$assets"; then
+    gh release download player-value-fits --pattern "fits-$1.tar.gz" --dir "dl/$1" --clobber \
+      && tar -xzf "dl/$1/fits-$1.tar.gz" -C "$RUNITBACK_FIT_CACHE" \
+      || echo "::warning::the $1 fit cache could not be read; computing the fits"
+  fi
+  touch "$RUNITBACK_FIT_CACHE/.fetched"      # entries used from here on are newer than this
+}
+
+# publish_fit_cache <sport>: upload the fits this run read or computed (the others are out of date) as
+# the sport's asset. A failure only warns: the next run computes them again.
+publish_fit_cache() {
+  local dir="fit_cache/$1" used="dl/$1/used-fits.txt"
+  mkdir -p "dl/$1"
+  find "$dir" -name '*.parquet' -newer "$dir/.fetched" -printf '%f\n' > "$used"
+  [ -s "$used" ] || return 0
+  tar -czf "dl/$1/fits-$1.tar.gz" -C "$dir" -T "$used" \
+    || { echo "::warning::the $1 fit cache could not be packed"; return 0; }
+  gh release view player-value-fits >/dev/null 2>&1 || gh release create player-value-fits \
+    --title "Weekly player-value fits (cache)" --latest=false \
+    --notes "Cached weekly fits by sport (runitback.core.fit_cache): a fit is reused only when its settings and input data match." \
+    || true
+  gh release upload player-value-fits "dl/$1/fits-$1.tar.gz" --clobber \
+    || echo "::warning::the $1 fit cache was not uploaded"
+}

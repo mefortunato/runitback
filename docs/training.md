@@ -117,3 +117,18 @@ yield between model calls so background simulations do not hold up the game.
 ```bash
 runitback nfl simulate KC BUF --season 2026 --n 1000 --out results.json   # or .csv (one row per game)
 ```
+
+## The weekly fit cache
+
+Player values are one ridge fit a week, and past weeks do not change unless their inputs do. With
+`RUNITBACK_FIT_CACHE=<dir>`, `runitback.core.fit_cache` keeps each fit and reuses it only when the fit
+settings, the fitter and sport source files, and every event and player position in its window all match.
+
+Train predictions publishes the fits as `fits-<sport>.tar.gz` in the `player-value-fits` release; Refresh
+predictions and the experiment workflows download them (`use_fit_cache` in `scripts/ci/release.sh`). The
+men's college basketball experiment publishes its own, since Train does not build those values.
+
+A change to `core/player_values.py` or to a sport's `player_values.py` invalidates that sport's entries.
+
+The NHL is not cached: its default solver (`runitback.core.exact_values`) computes every week in a few
+minutes.

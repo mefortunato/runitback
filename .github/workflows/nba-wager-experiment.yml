@@ -53,10 +53,14 @@ jobs:
           pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[data,wager]"
       - name: Play-by-play and player box scores, on-court fives, projected lineups, weekly values
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           runitback nba download --start 2015 --end 2027 --players
           runitback nba players --start 2015 --end 2027
           runitback nba lineups
+          source scripts/ci/release.sh   # weekly fits Train cached, on an exact match
+          use_fit_cache nba
           runitback nba player-values --start 2015 --end 2027 --jobs $(nproc) \
             --lineups data/nba/processed/projected_lineups.parquet --out player_values/nba
           python - <<'PY'

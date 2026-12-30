@@ -33,6 +33,10 @@
 # (`--reuse`) and fits only the new ones, then publishes them again for the next build and for Refresh
 # predictions.
 #
+# The other weekly player-value fits (NFL, NBA, WNBA, CFB) are cached in the `player-value-fits`
+# release (runitback.core.fit_cache): a build reads them, fits only the new or changed weeks, and
+# publishes them for the next build, Refresh predictions and the experiments.
+#
 # The CFB model (experiments/cfb: pbp32_qb, 4 seeds) reads both: college play-by-play folds
 # (`runitback cfb foundation`, team-level, 54-97 minutes each on a 4-core runner, one matrix job per
 # season, kept in the `foundation-cfb` release and keyed as the wager model keys teams by
@@ -329,7 +333,13 @@ jobs:
           runitback cfb preprocess --start 2004 --end "$END"
           runitback cfb players --start 2012 --end "$END"
       - name: Quarterback values
-        run: runitback cfb player-values --start 2012 --end "$END" --jobs $(nproc) --out player_values/cfb
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source scripts/ci/release.sh
+          use_fit_cache cfb
+          runitback cfb player-values --start 2012 --end "$END" --jobs $(nproc) --out player_values/cfb
+          publish_fit_cache cfb
       - uses: actions/upload-artifact@v4
         with: { name: cfb-processed, path: data/cfb/processed, retention-days: 1 }
       - uses: actions/upload-artifact@v4
@@ -417,7 +427,10 @@ jobs:
           mkdir -p "foundation/nfl/${a%.tar.gz}"
           tar -xzf "folds/$a" -C "foundation/nfl/${a%.tar.gz}"
         done
+        source scripts/ci/release.sh
+        use_fit_cache nfl
         runitback nfl player-values --out player_values/nfl
+        publish_fit_cache nfl
       inputs_paths: |
         foundation/nfl
         player_values/nfl
@@ -434,9 +447,12 @@ jobs:
         runitback nba download --start 2015 --end 2027
         runitback nba players --start 2015 --end 2027
         runitback nba lineups --live
+        source scripts/ci/release.sh
+        use_fit_cache nba
         runitback nba player-values --start 2015 --end 2027 --out player_values/nba \
           --lineups data/nba/processed/projected_lineups.parquet \
           --upcoming data/nba/processed/projected_lineups_upcoming.parquet
+        publish_fit_cache nba
       inputs_paths: |
         player_values/nba
       max_new_seasons: ${{ inputs.max_new_seasons_nba || inputs.max_new_seasons }}
@@ -452,9 +468,12 @@ jobs:
         runitback wnba download --start 2006 --end 2027
         runitback wnba players --start 2006 --end 2027
         runitback wnba lineups --live
+        source scripts/ci/release.sh
+        use_fit_cache wnba
         runitback wnba player-values --start 2006 --end 2027 --out player_values/wnba \
           --lineups data/wnba/processed/projected_lineups.parquet \
           --upcoming data/wnba/processed/projected_lineups_upcoming.parquet
+        publish_fit_cache wnba
       inputs_paths: |
         player_values/wnba
       max_new_seasons: ${{ inputs.max_new_seasons_wnba || inputs.max_new_seasons }}

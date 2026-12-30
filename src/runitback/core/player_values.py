@@ -35,6 +35,8 @@ import pandas as pd
 import scipy.sparse as sp
 from scipy.sparse.linalg import lsqr
 
+from . import fit_cache
+
 __all__ = ["APMConfig", "Events", "codes_from_lists", "fit_apm", "fit_weekly", "shrunk_rates"]
 
 
@@ -46,11 +48,13 @@ class Events:
     time key fits cut on), ``season`` and the target column; any other columns are for the
     controls. ``sides`` maps each side to an ``(n, W)`` array of player codes (``-1`` = empty slot).
     ``ids`` maps code -> player id and ``group`` code -> index into the config's ``groups``
-    (``-1`` = unknown: such a player's slots are ignored)."""
+    (``-1`` = unknown: such a player's slots are ignored). ``memo`` holds the fit cache's per-event
+    signatures (:mod:`runitback.core.fit_cache`)."""
     frame: pd.DataFrame
     sides: dict[str, np.ndarray]
     ids: np.ndarray
     group: np.ndarray
+    memo: dict = field(default_factory=dict, repr=False, compare=False, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -93,9 +97,18 @@ def fit_apm(events: Events, cfg: APMConfig, before: int, season: int) -> pd.Data
 
     Returns ``side, player_id, group, events, value``: one row per (side, player) with his own
     coefficient, ``events`` his count in the window and ``value`` his per-event value over his
-    group's replacement level on that side."""
+    group's replacement level on that side.
+
+    With ``RUNITBACK_FIT_CACHE`` set, a fit whose settings and data match a cached one is read
+    instead (:mod:`runitback.core.fit_cache`)."""
     fr = events.frame
     sel = ((fr.t < before) & (fr.season >= season - cfg.window)).to_numpy()
+    root = fit_cache.cache_dir()
+    if root is not None:
+        key = fit_cache.settings_key(cfg, season), int(before), fit_cache.data_key(events, cfg, sel)
+        cached = fit_cache.load(root, *key)
+        if cached is not None:
+            return cached
     win = fr[sel]
     w = cfg.decay ** (season - win.season.to_numpy())
     if cfg.weight is not None:
@@ -142,7 +155,10 @@ def fit_apm(events: Events, cfg: APMConfig, before: int, season: int) -> pd.Data
     tab = pd.concat(tabs, ignore_index=True)
     d = b[tab._col.to_numpy()] - b[tab._repl.to_numpy()]
     tab["value"] = d * tab.side.map(signs).to_numpy(dtype=float)   # exact for signs of +-1
-    return tab.drop(columns=["_col", "_repl"])
+    tab = tab.drop(columns=["_col", "_repl"])
+    if root is not None:
+        fit_cache.save(root, *key, tab)
+    return tab
 
 
 def fit_weekly(events: Events, cfg: APMConfig, befores: Sequence[int], season_of: Callable[[int], int],
@@ -151,6 +167,8 @@ def fit_weekly(events: Events, cfg: APMConfig, befores: Sequence[int], season_of
     parallel; each fit sees only the events before its cut-off."""
     from joblib import Parallel, delayed
 
+    if fit_cache.cache_dir() is not None and befores:
+        fit_cache.signatures(events, cfg)      # once, not once per worker
     return Parallel(n_jobs=jobs)(delayed(fit_apm)(events, cfg, t, season_of(t)) for t in befores)
 
 

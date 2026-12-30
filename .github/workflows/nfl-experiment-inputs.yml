@@ -163,7 +163,11 @@ jobs:
       - name: Raw play-by-play (EPA), depth charts, injury reports and rosters
         run: runitback nfl download --start 2011 --end ${{ inputs.end-season }}
       - name: Player values (weekly, leak-free) and per-season values
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          source scripts/ci/release.sh   # weekly fits Train cached, on an exact match
+          use_fit_cache nfl
           SEASONS=$(python -c "import json; print(' '.join(map(str, json.loads('${{ inputs.seasons }}'))))")
           python scripts/player_values.py --out out --jobs $(nproc) --download --season-values $SEASONS
       - uses: actions/upload-artifact@v4
