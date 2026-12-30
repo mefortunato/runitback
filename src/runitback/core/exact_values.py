@@ -7,7 +7,9 @@ adds only its new events. A fit then merges the players under ``min_events`` int
 columns (a change of basis of the sums) and solves a dense system.
 
 Same objective, so same solution up to rounding; the values differ from ``fit_apm``'s by as much as
-LSQR stops short.
+LSQR stops short. With ``stop="lsqr"`` the system is instead solved by conjugate gradients stopped where
+LSQR would stop (:func:`_cg_as_lsqr`): the same iterates as LSQR's in exact arithmetic, so ``fit_apm``'s
+values without going back to the events.
 """
 from __future__ import annotations
 
@@ -23,6 +25,40 @@ from .player_values import APMConfig, Events
 __all__ = ["fit_weekly_exact"]
 
 
+def _cg_as_lsqr(A: np.ndarray, b: np.ndarray, bnorm2: float, atol: float, btol: float, iter_lim: int
+                ) -> np.ndarray:
+    """Conjugate gradients on the (damped) normal equations ``A x = b`` from 0, stopped by LSQR's two
+    tests. ``bnorm2`` is the squared norm of the least-squares right-hand side. LSQR's estimate of the
+    design's norm is the root of the trace of the Lanczos tridiagonal, which CG's coefficients give."""
+    x = np.zeros_like(b)
+    r = b.copy()
+    p = r.copy()
+    rr = float(r @ r)
+    rnorm2 = bnorm2                      # squared norm of the (damped) least-squares residual
+    trace = 0.0
+    prev = None                          # the last step's (alpha, beta)
+    for _ in range(iter_lim):
+        if rr == 0:
+            break
+        Ap = A @ p
+        alpha = rr / float(p @ Ap)
+        x += alpha * p
+        r -= alpha * Ap
+        rnorm2 -= alpha * rr
+        rr_new = float(r @ r)
+        beta = rr_new / rr
+        trace += 1 / alpha + (prev[1] / prev[0] if prev else 0.0)
+        rnorm = np.sqrt(max(rnorm2, 0.0))
+        anorm = np.sqrt(trace)
+        if np.sqrt(rr_new) <= atol * anorm * rnorm:
+            break
+        if rnorm <= btol * np.sqrt(bnorm2) + atol * anorm * np.linalg.norm(x):
+            break
+        p = r + beta * p
+        rr, prev = rr_new, (alpha, beta)
+    return x
+
+
 class _Sums:
     """One season's sums over its events so far (event weights without the recency decay)."""
 
@@ -30,14 +66,14 @@ class _Sums:
         self.G = sp.csr_matrix((n, n))           # X' W X
         self.h = np.zeros(n)                     # X' W y
         self.u = np.zeros(n)                     # X' W 1
-        self.sy = self.sw = 0.0
+        self.sy = self.syy = self.sw = 0.0
         self.cnt = np.zeros((sides, ids))        # each player's events (or weight) on each side
 
 
-def fit_weekly_exact(events: Events, cfg: APMConfig, befores: Sequence[int], season_of: Callable[[int], int]
-                     ) -> list[pd.DataFrame]:
+def fit_weekly_exact(events: Events, cfg: APMConfig, befores: Sequence[int], season_of: Callable[[int], int],
+                     stop: str = "exact") -> list[pd.DataFrame]:
     """As :func:`~runitback.core.player_values.fit_weekly` (same arguments and tables), solved exactly.
-    ``befores`` may be in any order."""
+    ``befores`` may be in any order. ``stop``: ``"exact"``, or ``"lsqr"`` to stop where LSQR would."""
     fr = events.frame
     n_ids, G, S = len(events.ids), len(cfg.groups), len(cfg.sides)
     groups = np.array(cfg.groups)
@@ -85,6 +121,7 @@ def fit_weekly_exact(events: Events, cfg: APMConfig, befores: Sequence[int], sea
             acc.h += WX.T @ y[rows]
             acc.u += np.asarray(WX.sum(0)).ravel()
             acc.sy += float(w @ y[rows])
+            acc.syy += float(w @ (y[rows] * y[rows]))
             acc.sw += float(w.sum())
 
         season = season_of(int(before))
@@ -123,7 +160,12 @@ def fit_weekly_exact(events: Events, cfg: APMConfig, befores: Sequence[int], sea
         ybar = sum(sums[s].sy * decay[s] for s in window) / sum(sums[s].sw * decay[s] for s in window)
         A = (M.T @ gram @ M).toarray()
         A[np.diag_indices_from(A)] += cfg.lam
-        b = scipy.linalg.solve(A, M.T @ (h - ybar * u), assume_a="pos", overwrite_a=True)
+        rhs = M.T @ (h - ybar * u)
+        if stop == "lsqr":
+            bnorm2 = sum((sums[s].syy - 2 * ybar * sums[s].sy + ybar ** 2 * sums[s].sw) * decay[s] for s in window)
+            b = _cg_as_lsqr(A, rhs, bnorm2, cfg.atol, cfg.btol, cfg.iter_lim)
+        else:
+            b = scipy.linalg.solve(A, rhs, assume_a="pos", overwrite_a=True)
         b = b[:offset] * np.concatenate(col_scale)
         tab = pd.concat(tabs, ignore_index=True)
         d = b[tab._col.to_numpy()] - b[tab._repl.to_numpy()]

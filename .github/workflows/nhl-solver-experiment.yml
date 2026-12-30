@@ -1,14 +1,17 @@
-# Does solving the NHL's weekly player values exactly (runitback.core.exact_values, a few minutes) predict
-# as well as production's LSQR, which stops at its tolerance (over 2 hours)? The production arm prod_pvc_e4
-# (4 seeds, experiments/nhl/wager.yaml) is backtested over 2022-2026 on each solver's values:
+# Can the NHL's weekly player values be solved by their normal equations, summed week by week
+# (runitback.core.exact_values, a few minutes), instead of production's LSQR (over 2 hours)? The production
+# arm prod_pvc_e4 (4 seeds, experiments/nhl/wager.yaml) is backtested over 2022-2026 on each set of values:
+#
+#   lsqr     production (the baseline)
+#   stopped  conjugate gradients on the normal equations, stopped where LSQR would stop
+#   strong   solved exactly with twice the penalty (600; the first run solved it exactly at 300)
 #
 #   games ─┬─► members (solver × season × member) ─► assemble (solver × season) ─┬─► report
 #   values ┘   (values: one job per solver)      └─► swap (2026, per solver) ────┘
 #
 # Every input is rebuilt from the public sources in the run, as in nhl-wager-experiment.yml. The report has
-# the paired Brier differences (exact - lsqr) with 95% intervals, how far the values moved and both swap
-# tests; it is in the run summary, the report job's log and the nhl-solver-results artifact. Nothing is
-# committed.
+# the paired Brier differences from lsqr with 95% intervals, how far the values moved and the swap tests; it
+# is in the run summary, the report job's log and the nhl-solver-results artifact. Nothing is committed.
 #
 # Runs when this file changes on a claude/ branch, or by hand.
 name: NHL solver experiment
@@ -61,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        solver: [lsqr, exact]
+        solver: [lsqr, stopped, strong]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -77,10 +80,15 @@ jobs:
           runitback nhl lineups
       - name: Weekly values (${{ matrix.solver }})
         run: |
-          # lsqr: one job (a fit peaks at about 8 GB), about 2.5 hours; exact: a few minutes
+          # lsqr: one job (a fit peaks at about 8 GB), about 2.5 hours; the others: a few minutes
+          case "${{ matrix.solver }}" in
+            lsqr) FLAGS="--solver lsqr" ;;
+            stopped) FLAGS="--solver stopped" ;;
+            strong) FLAGS="--solver exact --lam 600" ;;
+          esac
           SECONDS=0
           runitback nhl player-values --start 2011 --end 2027 --jobs 1 \
-            --solver ${{ matrix.solver }} --out player_values/nhl
+            $FLAGS --out player_values/nhl
           echo "player values (${{ matrix.solver }}): ${SECONDS} s" | tee -a "$GITHUB_STEP_SUMMARY"
           mkdir -p swapdata
           cp data/nhl/processed/{projected_lineups,played_lineups,players}.parquet swapdata/
@@ -97,7 +105,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        solver: [lsqr, exact]
+        solver: [lsqr, stopped, strong]
         season: [2022, 2023, 2024, 2025, 2026]
         member: [0, 1, 2, 3]
     steps:
@@ -134,7 +142,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        solver: [lsqr, exact]
+        solver: [lsqr, stopped, strong]
         season: [2022, 2023, 2024, 2025, 2026]
     steps:
       - uses: actions/checkout@v5
@@ -170,7 +178,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        solver: [lsqr, exact]
+        solver: [lsqr, stopped, strong]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -214,7 +222,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: nhl-playervalues-lsqr, path: player_values/lsqr }
       - uses: actions/download-artifact@v4
-        with: { name: nhl-playervalues-exact, path: player_values/exact }
+        with: { name: nhl-playervalues-stopped, path: player_values/stopped }
+      - uses: actions/download-artifact@v4
+        with: { name: nhl-playervalues-strong, path: player_values/strong }
       - uses: actions/download-artifact@v4
         with: { pattern: "arm-*", path: results, merge-multiple: true }
       - uses: actions/download-artifact@v4
@@ -224,22 +234,25 @@ jobs:
         run: |
           R=results
           mv $R/lsqr $R/prod_pvc_e4
-          mv $R/exact $R/prod_pvc_exact_e4
+          mv $R/stopped $R/prod_pvc_stopped_e4
+          mv $R/strong $R/prod_pvc_strong_e4
           python - <<'PY'
           from runitback.wager.experiments import ablate
-          ablate("data/nhl/games.csv", "nhl", {"prod_pvc_e4": {}, "prod_pvc_exact_e4": {}},
+          ablate("data/nhl/games.csv", "nhl", {"prod_pvc_e4": {}, "prod_pvc_stopped_e4": {}, "prod_pvc_strong_e4": {}},
                  [2022, 2023, 2024, 2025, 2026], "results", "prod_pvc_e4", 1, 1)
           PY
           python scripts/foundation_report.py $R --baseline prod_pvc_e4 --out $R/report.md
           python scripts/lineup_report.py $R --baseline prod_pvc_e4 --pv player_values/lsqr/pv.parquet \
             --sport nhl --out $R/subsets.md
-          python scripts/nhl_solver_compare.py player_values/lsqr player_values/exact --out $R/values.md
+          for s in stopped strong; do
+            python scripts/nhl_solver_compare.py player_values/lsqr player_values/$s --out $R/values_$s.md
+          done
           {
-            echo "## NHL solver experiment: exact vs LSQR, 4 seeds"
+            echo "## NHL solver experiment vs LSQR, 4 seeds"
             cat $R/ablation.md; echo; cat $R/report.md; echo
             echo "### Lineup-moved subsets"; cat $R/subsets.md; echo
-            cat $R/values.md
-            for s in lsqr exact; do echo "### Swap test, $s"; cat swaps/nhl-swap-$s/swap_2026.md 2>/dev/null || echo "(no results)"; done
+            for s in stopped strong; do echo "### Values, $s"; cat $R/values_$s.md; done
+            for s in lsqr stopped strong; do echo "### Swap test, $s"; cat swaps/nhl-swap-$s/swap_2026.md 2>/dev/null || echo "(no results)"; done
           } | tee summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
           cp summary.md $R/

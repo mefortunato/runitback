@@ -491,7 +491,8 @@ def game_table(seg: pd.DataFrame, shots: pd.DataFrame, games: pd.DataFrame, play
     final weeks (fit once the data had reached the week's Monday, so a refit would be the same) are taken
     as they are and only the other weeks are fit. Only reuse fits made with the same settings and seasons.
 
-    ``solver``: ``"lsqr"`` (production) or ``"exact"`` (:mod:`runitback.core.exact_values`, under test)."""
+    ``solver``: ``"lsqr"`` (production), ``"exact"`` or ``"stopped"`` (:mod:`runitback.core.exact_values`, under
+    test: solved exactly, or by conjugate gradients stopped where LSQR would)."""
     cfg = cfg or apm_config()
     group_of = player_groups(players)
     events = events_from(seg, group_of)
@@ -526,8 +527,9 @@ def game_table(seg: pd.DataFrame, shots: pd.DataFrame, games: pd.DataFrame, play
         log.info("%d segment rows; fitting %d weeks (%d reused)", len(events.frame), len(todo), len(fits))
         if not todo:
             new = []
-        elif solver == "exact":
-            new = fit_weekly_exact(events, cfg, todo, lambda w: season_at[w])
+        elif solver in ("exact", "stopped"):
+            new = fit_weekly_exact(events, cfg, todo, lambda w: season_at[w],
+                                   stop="lsqr" if solver == "stopped" else "exact")
         else:
             new = fit_weekly(events, cfg, todo, lambda w: season_at[w], jobs)
         fits |= {w: f.rename(columns={"events": "toi", "value": "value_60"}) for w, f in zip(todo, new)}

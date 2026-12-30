@@ -650,16 +650,18 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
                       reuse: Path = typer.Option(None, help="an earlier output directory: its final weekly fits "
                                                  "(fits.parquet, goalie_fits.parquet) are reused and only the "
                                                  "other weeks fit. Same settings and seasons only"),
-                      solver: str = typer.Option("lsqr", help="lsqr (production) or exact: the same ridge by its "
-                                                 "normal equations, summed week by week (under test)")):
+                      solver: str = typer.Option("lsqr", help="lsqr (production); exact or stopped: the same ridge "
+                                                 "by its normal equations, summed week by week, solved exactly or "
+                                                 "stopped early as lsqr is (under test)"),
+                      lam: float = typer.Option(0.0, help="ridge penalty (0: the production one)")):
     """Weekly expected-goals adjusted plus-minus per shift segment, goalies' goals saved above expected,
     and each team-game's lineup values from H3's projected lineups (pv.parquet with the previous
     starter, pv_actual.parquet with the actual one; fits.parquet, goalie_fits.parquet, usage.json,
     values_latest.csv; runitback.nhl.player_values). Needs `runitback nhl events` and `lineups` first."""
-    if solver not in ("lsqr", "exact"):
-        raise typer.BadParameter("--solver is lsqr or exact")
-    if solver == "exact" and reuse:
-        raise typer.BadParameter("--reuse holds lsqr fits: not with --solver exact")
+    if solver not in ("lsqr", "exact", "stopped"):
+        raise typer.BadParameter("--solver is lsqr, exact or stopped")
+    if (solver != "lsqr" or lam) and reuse:
+        raise typer.BadParameter("--reuse holds production fits: not with --solver or --lam")
     import os
 
     import pandas as pd
@@ -689,7 +691,7 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
             typer.echo(f"{reuse}: fits without the `final` column (an older build): not reused")
             prior = None
     gv = pv.game_table(seg, shots, games, players, first_season, jobs or os.cpu_count() or 1, lineups=lineups,
-                       upcoming=up, reuse=prior, solver=solver)
+                       upcoming=up, reuse=prior, solver=solver, cfg=pv.apm_config(lam=lam) if lam else None)
     gv.pv = pv.to_wager_teams(gv.pv)
     pv.write_game_table(gv, out, players)
     if proj is not None:   # (b) the actual starter, known at puck drop (H3's documented leak)

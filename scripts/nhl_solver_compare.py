@@ -1,4 +1,4 @@
-"""How far the exact solver's NHL player values are from LSQR's (nhl-solver-experiment.yml): the weekly
+"""How far another solver's NHL player values are from LSQR's (nhl-solver-experiment.yml): the weekly
 skater values (fits.parquet) and each team-game's lineup values (pv.parquet), by season, as markdown.
 
     python scripts/nhl_solver_compare.py player_values/lsqr player_values/exact --out compare.md
@@ -35,9 +35,9 @@ def main():
     cols = sorted((c[:-2] for c in pv.columns if c.endswith("_l")), key=lambda c: int(c.rsplit("_", 1)[1]))
     games = pd.DataFrame({c: shift(pv[f"{c}_l"], pv[f"{c}_e"]) for c in cols}).T
     text = "\n\n".join([
-        "## Skater values per 60, |LSQR - exact|, by season (every weekly fit)",
+        "## Skater values per 60, |LSQR - other|, by season (every weekly fit)",
         skaters.to_markdown(floatfmt=".4f"),
-        "## Lineup values the model reads (goals per game), |LSQR - exact|",
+        "## Lineup values the model reads (goals per game), |LSQR - other|",
         games.to_markdown(floatfmt=".4f"), ""])
     args.out.write_text(text)
     print(text)

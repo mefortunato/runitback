@@ -37,3 +37,15 @@ def test_exact_matches_a_converged_lsqr(weighted):
         assert len(w)
         pd.testing.assert_frame_equal(w.drop(columns="value"), g.drop(columns="value"))
         np.testing.assert_allclose(g.value, w.value, atol=1e-7)
+
+
+@pytest.mark.parametrize("tol", [1e-6, 1e-3])
+def test_stopped_cg_matches_an_early_stopped_lsqr(tol):
+    cfg = replace(apm_config(lam=20.0, window=2, decay=0.6, min_poss=80), groups=("G", "F", "C"),
+                  atol=tol, btol=tol, iter_lim=1000, controls=_controls, weight="minutes", count_weight=True)
+    ev = events()
+    weeks = [202105, 202302, 202501]
+    want = fit_weekly(ev, cfg, weeks, lambda t: t // 100)
+    got = fit_weekly_exact(ev, cfg, weeks, lambda t: t // 100, stop="lsqr")
+    for w, g in zip(want, got):
+        np.testing.assert_allclose(g.value, w.value, atol=1e-8)
