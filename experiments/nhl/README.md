@@ -537,7 +537,7 @@ two-way market: implied probabilities adding up to 0.995-1.15.
 - **Retrain:** the NHL's backtest seasons are rerun (no `EQUIVALENT_CODE` entry for the NHL). The H6 tables above
   were scored on the old lines and are redone by the NHL wager experiment run.
 
-## Exact solver for the weekly values (tested, not adopted)
+## The weekly values' solver
 
 `--solver exact` (`runitback.core.exact_values`) solves the same ridge by its normal equations, adding each
 week's segments to per-season sums. `nhl-solver-experiment.yml` (run 52660917090, 2022-2026, `prod_pvc_e4`,
@@ -564,3 +564,5 @@ stopped, 0.534 exact and 0.525 at 600 (higher is better).
 
 The swap test moves the right way for every position in both; the doubled penalty shrinks skater effects by
 about 10-15%. Stopped skater values differ from LSQR's by a median of 0.0006 per 60 (99th percentile 0.020).
+
+**Production** (the default of `runitback nhl player-values`): `--solver stopped`.

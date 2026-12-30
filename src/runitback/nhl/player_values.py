@@ -469,7 +469,7 @@ def game_table(seg: pd.DataFrame, shots: pd.DataFrame, games: pd.DataFrame, play
                first_season: int = 2013, jobs: int = 4, lineups: pd.DataFrame | None = None,
                cfg: APMConfig | None = None, goalie_shrink: float = GOALIE_SHRINK,
                fitted: GameValues | None = None, upcoming: pd.DataFrame | None = None,
-               reuse: tuple[pd.DataFrame, pd.DataFrame] | None = None, solver: str = "lsqr") -> GameValues:
+               reuse: tuple[pd.DataFrame, pd.DataFrame] | None = None, solver: str = "stopped") -> GameValues:
     """Leak-free weekly values for every week from ``first_season`` (each fit on the segments and shots
     before its Monday) and each team-game's ``_pv_*`` columns from its projected lineup, in goals per
     game over replacement:
@@ -491,8 +491,9 @@ def game_table(seg: pd.DataFrame, shots: pd.DataFrame, games: pd.DataFrame, play
     final weeks (fit once the data had reached the week's Monday, so a refit would be the same) are taken
     as they are and only the other weeks are fit. Only reuse fits made with the same settings and seasons.
 
-    ``solver``: ``"lsqr"`` (production), ``"exact"`` or ``"stopped"`` (:mod:`runitback.core.exact_values`, under
-    test: solved exactly, or by conjugate gradients stopped where LSQR would)."""
+    ``solver``: ``"stopped"`` (production: :mod:`runitback.core.exact_values`, conjugate gradients on weekly
+    sums, stopped where LSQR would; every week in a few minutes, ``jobs`` unused), ``"lsqr"`` (the generic
+    fitter, one LSQR per week: over 2 hours) or ``"exact"`` (solved to the end; predicted no better)."""
     cfg = cfg or apm_config()
     group_of = player_groups(players)
     events = events_from(seg, group_of)

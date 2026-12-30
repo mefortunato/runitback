@@ -650,9 +650,9 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
                       reuse: Path = typer.Option(None, help="an earlier output directory: its final weekly fits "
                                                  "(fits.parquet, goalie_fits.parquet) are reused and only the "
                                                  "other weeks fit. Same settings and seasons only"),
-                      solver: str = typer.Option("lsqr", help="lsqr (production); exact or stopped: the same ridge "
-                                                 "by its normal equations, summed week by week, solved exactly or "
-                                                 "stopped early as lsqr is (under test)"),
+                      solver: str = typer.Option("stopped", help="the ridge's solver: stopped (production: normal "
+                                                 "equations summed week by week, stopped early), lsqr (a fit per week, "
+                                                 "hours) or exact"),
                       lam: float = typer.Option(0.0, help="ridge penalty (0: the production one)")):
     """Weekly expected-goals adjusted plus-minus per shift segment, goalies' goals saved above expected,
     and each team-game's lineup values from H3's projected lineups (pv.parquet with the previous
@@ -660,8 +660,9 @@ def nhl_player_values(out: Path = typer.Option(Path("player_values/nhl"), help="
     values_latest.csv; runitback.nhl.player_values). Needs `runitback nhl events` and `lineups` first."""
     if solver not in ("lsqr", "exact", "stopped"):
         raise typer.BadParameter("--solver is lsqr, exact or stopped")
-    if (solver != "lsqr" or lam) and reuse:
-        raise typer.BadParameter("--reuse holds production fits: not with --solver or --lam")
+    # a release built by lsqr may be reused with stopped: their values differ by a median 0.0006 per 60
+    if (solver == "exact" or lam) and reuse:
+        raise typer.BadParameter("--reuse holds production fits: not with --solver exact or --lam")
     import os
 
     import pandas as pd
