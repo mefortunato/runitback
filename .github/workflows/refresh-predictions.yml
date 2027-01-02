@@ -27,6 +27,10 @@
 # the finished games' lines, schedules and box scores come from the `cfb-espn-cache` release that
 # Train predictions keeps and a run only requests the newest games (about a hundred).
 #
+# The NHL, NBA, WNBA and Premier League exports keep finished seasons' files and finished games'
+# lines in the Actions cache from run to run (refetched once a week), so a run requests only the
+# current season's files and the newest games' lines.
+#
 # Lines come from The Odds API (ODDS_API_KEY secret; no game within 8 days: no request). The
 # schedule fits its free tier's 150 requests a month: about 23 runs a week in season, more on
 # game days (times in UTC, before each Eastern kickoff window). Without the key the previous
@@ -272,6 +276,32 @@ jobs:
           mkdir -p data/cfb/espn_cache
           fetch_asset cfb-espn-cache cfb-espn-cache.tar.gz dl/cfb
           tar -xzf dl/cfb/cfb-espn-cache.tar.gz -C data/cfb/espn_cache
+      # Finished seasons' files and finished games' lines, which the export would otherwise request
+      # again on every run (NHL: about 10,000 lines requests, NBA 18,000). The key drops them all once
+      # a week, so a source's correction of an old game arrives within a week, and whenever the code
+      # that parses them changes. (CFB and college basketball have Train's cache, above.)
+      - name: Where the sport's old games and lines are cached
+        id: games-cache
+        if: contains(fromJSON('["nba", "wnba", "nhl", "epl"]'), matrix.sport)
+        env:
+          SPORT: ${{ matrix.sport }}
+        run: |
+          case "$SPORT" in
+            nhl) dir=data/nhl/nhl_cache ;;
+            epl) dir=data/epl/epl_cache ;;
+            *) dir="data/$SPORT/espn_cache" ;;
+          esac
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: Restore old games and lines
+        id: restore-games
+        if: steps.games-cache.outputs.dir != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.games-cache.outputs.dir }}
+          # the exact key never exists: the latest entry with the prefix is restored
+          key: games-${{ matrix.sport }}-${{ hashFiles('src/runitback/wager/espn.py', format('src/runitback/wager/{0}/data/*.py', matrix.sport)) }}-${{ steps.games-cache.outputs.week }}-
+          restore-keys: games-${{ matrix.sport }}-${{ hashFiles('src/runitback/wager/espn.py', format('src/runitback/wager/{0}/data/*.py', matrix.sport)) }}-${{ steps.games-cache.outputs.week }}-
       - name: Export fresh data and lines
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
@@ -292,6 +322,13 @@ jobs:
             --odds_history previous --challenge_from previous \
             --player_values "{nfl: $RUNITBACK_NFL_PLAYER_VALUES, nba: $RUNITBACK_NBA_PLAYER_VALUES, wnba: $RUNITBACK_WNBA_PLAYER_VALUES}"
           python -c "import json,sys; s=[i['sport'] for i in json.load(open('out/data/sports.json'))]; sys.exit(0 if s == ['$SPORT'] else f'exported {s}, not $SPORT')"
+      # a new entry only when a file changed (the key is the files' hash)
+      - name: Keep old games and lines for the next run
+        if: steps.games-cache.outputs.dir != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.games-cache.outputs.dir }}
+          key: ${{ steps.restore-games.outputs.cache-primary-key }}${{ hashFiles(format('{0}/**', steps.games-cache.outputs.dir)) }}
       - uses: actions/upload-artifact@v4
         with:
           name: part-${{ matrix.sport }}

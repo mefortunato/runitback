@@ -39,6 +39,10 @@ deployments keep needing a merge to `main`:
   same time (`web export --sports`), and a `publish` job combines them (`web merge`); a sport whose
   job fails keeps its published files while the others update. The pages pick them up within about
   10 minutes: the server looks for a new archive every 5 minutes, the mount caches metadata for 5, and `/data` responses carry `Cache-Control: no-cache`.
+  The NHL, NBA, WNBA and Premier League jobs keep finished seasons' files and finished games' lines
+  in the Actions cache between runs, so a run requests only the current season's files and the newest
+  games' lines. The cache starts over each week (to pick up a source's corrections) and when the code
+  that parses it changes.
 - **Deploy to Cloud Run** mounts the bucket when the `PREDICTIONS_BUCKET` secret is set (it also
   switches the service to the second-generation execution environment, which Cloud Storage volumes
   need). Without the secret the app deploys as before and the predictions pages are empty.
