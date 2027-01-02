@@ -4,17 +4,16 @@ A tiny synthetic NFL dataset (seeded rollouts of an untrained model) goes throug
 pipeline end to end: ``prepare`` trains a fold, embeds every played game and fits the PCA; new
 games then arrive and ``prepare`` adds them with the stored projection (``update_fold``);
 ``embed_fold`` writes the raw table that ``runitback nfl embed`` keeps. Every file's contents are
-hashed and compared with ``fixtures/foundation_fold_golden.json``, which was written by the code on
-``main`` before the fold logic moved to ``runitback.core.foundation`` (work package S3).
+compared with ``fixtures/foundation_fold_golden.npz``: columns, dtypes, shapes, keys, text and
+integers exactly, floats to ``RTOL`` of the array's spread, because the last bits of a training run
+depend on the CPU and the torch build. The file was written by code that still matched, bit for bit,
+the hashes from before the fold logic moved to ``runitback.core.foundation`` (work package S3).
 
-The checkpoint is hashed through its tensors and metadata, the tables through their columns,
-dtypes and values, so the comparison is exact but does not depend on file-format metadata.
 Regenerate the golden file (only when a change to the fold outputs is intended) with
 ``python tests/nfl/test_foundation_folds.py``.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import random
 from pathlib import Path
@@ -24,7 +23,8 @@ import pandas as pd
 import pytest
 import torch
 
-GOLDEN = Path(__file__).parent / "fixtures" / "foundation_fold_golden.json"
+GOLDEN = Path(__file__).parent / "fixtures" / "foundation_fold_golden.npz"
+RTOL = 1e-3
 TEAMS = ["KC", "BUF", "MIA", "NYJ"]
 SEASONS = (2022, 2023, 2024)
 FOLD = 2024
@@ -73,39 +73,44 @@ def _dataset(out: Path) -> Path:
     return out
 
 
-def _h(*parts) -> str:
-    d = hashlib.sha256()
-    for p in parts:
-        d.update(p if isinstance(p, bytes) else str(p).encode())
-    return d.hexdigest()
+def _text(x) -> np.ndarray:
+    return np.array(json.dumps(x, sort_keys=True, default=str))
 
 
-def _frame(path: Path) -> str:
+def _frame(path: Path) -> dict[str, np.ndarray]:
     df = pd.read_parquet(path)
-    return _h(list(df.columns), [str(t) for t in df.dtypes],
-              *[np.ascontiguousarray(df[c].to_numpy()).tobytes() if pd.api.types.is_numeric_dtype(df[c])
-                else json.dumps(df[c].tolist()) for c in df.columns])
+    out = {"dtypes": _text([[c, str(t)] for c, t in df.dtypes.items()])}
+    for kind, cols in (("numbers", df.select_dtypes("number")), ("text", df.select_dtypes(exclude="number"))):
+        if kind == "numbers":
+            floats = cols.select_dtypes("floating")
+            out["floats"] = floats.to_numpy(dtype=np.float32)
+            out["integers"] = cols.drop(columns=floats.columns).to_numpy(dtype=np.int64)
+        else:
+            out["text"] = _text({c: cols[c].tolist() for c in cols})
+    return out
 
 
-def _npz(path: Path) -> str:
+def _npz(path: Path) -> dict[str, np.ndarray]:
     with np.load(path) as f:
-        return _h(*[x for k in sorted(f.files) for x in (k, str(f[k].dtype), f[k].shape, f[k].tobytes())])
+        out = {k: f[k] for k in f.files}
+    # directions with no variance (two of the 32 inputs are redundant) are arbitrary
+    out["components"][out["explained"] < 1e-9] = 0
+    return out
 
 
-def _ckpt(path: Path) -> str:
+def _ckpt(path: Path) -> dict[str, np.ndarray]:
     ck = torch.load(path, map_location="cpu", weights_only=False)
     sd = ck.pop("state_dict")
-    meta = json.dumps(ck, sort_keys=True, default=str)
-    return _h(meta, *[x for k in sorted(sd) for x in (k, sd[k].numpy().tobytes())])
+    return {"meta": _text(ck)} | {k: v.numpy() for k, v in sd.items()}
 
 
-def _fold_hashes(d: Path) -> dict:
+def _fold_files(d: Path) -> dict:
     return {"model.pt": _ckpt(d / "model.pt"), "pca_32.npz": _npz(d / "pca_32.npz"),
             "pbp_32.parquet": _frame(d / "pbp_32.parquet")}
 
 
 def fold_outputs(tmp: Path, monkeypatch=None) -> dict:
-    """Run the NFL fold pipeline on the synthetic data and hash every file it writes."""
+    """Run the NFL fold pipeline on the synthetic data and read every file it writes."""
     from runitback.nfl import foundation
     from runitback.nfl.embed import embed_fold
 
@@ -127,11 +132,11 @@ def fold_outputs(tmp: Path, monkeypatch=None) -> dict:
     root = tmp / "folds"
     out = {"current_season": foundation.current_season(full)}
     out["first"] = foundation.prepare(root, early, [FOLD], threads=1)
-    out["first_files"] = _fold_hashes(root / f"fold{FOLD}")
+    out["first_files"] = _fold_files(root / f"fold{FOLD}")
     out["update"] = foundation.prepare(root, full, [FOLD], train=False, threads=1)
-    out["update_files"] = _fold_hashes(root / f"fold{FOLD}")
+    out["update_files"] = _fold_files(root / f"fold{FOLD}")
     out["noop"] = foundation.prepare(root, full, [FOLD], train=False, threads=1)
-    out["noop_files"] = _fold_hashes(root / f"fold{FOLD}")
+    out["noop_files"] = _fold_files(root / f"fold{FOLD}")
     emb = tmp / "emb"  # `runitback nfl embed`: raw table kept, a second width from the same raw
     embed_fold(root / f"fold{FOLD}" / "model.pt", full, emb, FOLD, 32)
     embed_fold(root / f"fold{FOLD}" / "model.pt", full, emb, FOLD, 4)
@@ -140,16 +145,39 @@ def fold_outputs(tmp: Path, monkeypatch=None) -> dict:
                           "pca_4.npz": _npz(emb / "pca_4.npz"), "pbp_4.parquet": _frame(emb / "pbp_4.parquet")}
     out["fold_listing"] = sorted(x.name for x in (root / f"fold{FOLD}").iterdir())
     out["torch"] = torch.__version__.split("+")[0]
-    return {k: ({str(a): b for a, b in v.items()} if isinstance(v, dict) else v) for k, v in out.items()}
+    flat = {}
+    for k, v in out.items():
+        if k.endswith("_files"):
+            flat |= {f"{k}/{name}/{key}": x for name, file in v.items() for key, x in file.items()}
+        else:
+            flat[k] = _text(v)
+    return flat
+
+
+def differences(got: dict, want: dict) -> list[str]:
+    if got.keys() != want.keys():
+        return [f"different entries: {sorted(got.keys() ^ want.keys())}"]
+    bad = []
+    for k, w in want.items():
+        g = got[k]
+        if g.shape != w.shape or (g.dtype != w.dtype and w.dtype.kind != "U"):
+            bad.append(f"{k}: {g.dtype}{g.shape}, was {w.dtype}{w.shape}")
+        elif w.dtype.kind != "f":
+            if not np.array_equal(g, w):
+                bad.append(f"{k}: {g if g.ndim == 0 else 'values'} changed")
+        elif w.size and not np.allclose(g, w, rtol=0, atol=RTOL * max(float(np.nanstd(w)), 1e-6), equal_nan=True):
+            bad.append(f"{k}: off by {np.nanmax(np.abs(g - w)):.2g}, spread {np.nanstd(w):.2g}")
+    return bad
 
 
 def test_nfl_fold_files_are_unchanged(tmp_path, monkeypatch):
-    golden = json.loads(GOLDEN.read_text())
-    if torch.__version__.split("+")[0] != golden["torch"]:
+    with np.load(GOLDEN) as f:
+        golden = {k: f[k] for k in f.files}
+    if json.loads(str(golden["torch"])) != torch.__version__.split("+")[0]:
         pytest.skip(f"golden fold written with torch {golden['torch']}; training differs across versions")
     threads = torch.get_num_threads()
     try:
-        assert fold_outputs(tmp_path, monkeypatch) == golden
+        assert differences(fold_outputs(tmp_path, monkeypatch), golden) == []
     finally:
         torch.set_num_threads(threads)  # training sets it; later tests' numerics depend on it
 
@@ -158,7 +186,4 @@ if __name__ == "__main__":
     import tempfile
 
     with tempfile.TemporaryDirectory() as t:
-        res = fold_outputs(Path(t))
-    GOLDEN.parent.mkdir(exist_ok=True)
-    GOLDEN.write_text(json.dumps(res, indent=2) + "\n")
-    print(json.dumps(res, indent=2))
+        np.savez_compressed(GOLDEN, **fold_outputs(Path(t)))

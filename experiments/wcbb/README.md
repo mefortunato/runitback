@@ -18,6 +18,9 @@ Work package C4 (`docs/multisport/PLAN.md`): does the women's college basketball
 values of each game's projected rotation (`pvc`), and does changing a starter move its prediction the
 right way at every position? It is the NBA's N5 (`experiments/nba/README.md`) with college data.
 
+**Correction (December 2026).** Every arm below had broken inputs in its 2022 and 2023 folds, so their absolute numbers and the gap to
+the market are wrong. See "Rerun with the scaling fix". The 2024-2026 folds are not affected.
+
 **Short answer** (run 44214590965 of `college-wager-experiment.yml`, `gender: wcbb`; 4-seed ensembles against `prod_e4`, 10,973
 games over 2022-2026, neutral sites included; `cbbd` has no effect on the women's values)
 - **`prod_pvc_e4` improves all three markets.** Moneyline **-0.0035 ± 0.0007**, spread **-0.0036 ± 0.0010**, total
@@ -156,9 +159,33 @@ at most 0.4 points.
   the leak-free rotation at about three quarters of its size. Turning the terms on in production is a production setting and is not part of
   this package.
 - **The foundation does not help**, and with the values it hurts the total, as in the NBA.
-- **The women's model is far from the market** (+0.0151 Brier on moneyline after the values). The gap may come more from the women's data (lines only from 2021-22, thin
-  play-by-play before 2020) than the lineup terms can close; this run does not test that.
+- **The gap to the market came from two broken folds**, not from the women's data: see "Rerun with the scaling fix".
 - **Next:** a larger ensemble (seed variance is large here), the freshman prior and live rotations from C3's list.
+
+### Rerun with the scaling fix
+
+Women's lines start in 2021-22, so the 2022 and 2023 folds trained on seasons without any. `SequenceFeatures` then gave the market
+tokens mean 0 and spread 1, and at test time raw point spreads and totals (up to about 37 and 154) entered the network. Such columns are
+now always 0 (`SequenceFeatures.unseen`). `prod_pvc`, 4 seeds, with the code before and after the fix on the same games table and values
+(run 52545399318 of `wcbb-scaling-rerun.yml`, `scripts/scaling_report.py`; paired Brier, 95% CI, negative is better; games with lines for
+the market columns):
+
+| season | market | n | before | after | after − before | before − market | after − market |
+|---|---|---|---|---|---|---|---|
+| 2022 | moneyline | 5,528 | 0.1563 | 0.1503 | **-0.0060 ± 0.0012** | +0.0130 ± 0.0068 | -0.0042 ± 0.0048 (n=1,178) |
+| 2022 | spread | 1,264 | 0.2650 | 0.2483 | **-0.0167 ± 0.0064** | +0.0150 ± 0.0076 | -0.0017 ± 0.0053 |
+| 2022 | total | 1,271 | 0.2506 | 0.2471 | -0.0035 ± 0.0037 | +0.0006 ± 0.0053 | -0.0029 ± 0.0052 |
+| 2023 | moneyline | 5,820 | 0.1845 | 0.1508 | **-0.0337 ± 0.0030** | +0.0356 ± 0.0041 | -0.0017 ± 0.0021 (n=4,844) |
+| 2023 | spread | 4,831 | 0.2825 | 0.2459 | **-0.0365 ± 0.0055** | +0.0325 ± 0.0057 | -0.0041 ± 0.0029 |
+| 2023 | total | 4,855 | 0.2588 | 0.2499 | **-0.0089 ± 0.0032** | +0.0088 ± 0.0028 | -0.0001 ± 0.0024 |
+
+Margin RMSE fell from 13.14 to 12.79 in 2022 and from 15.32 to 12.98 in 2023. The spread and total "market" is a constant 0.25.
+
+- **On the moneyline the model is level with the closing line** in both seasons.
+- **Do not read the 2023 spread result as an edge yet.** These arms use the default rotation, which drops players who did not play (the
+  leak above), and the timing of ESPN's women's lines is unchecked.
+- **The arms were compared on broken folds in 2022 and 2023.** `prod_pvc_e4`'s moneyline gain in the clean folds is -0.0032 (2024),
+  -0.0024 (2025) and -0.0004 (2026); its -0.0052 in 2023 should be measured again before it is quoted.
 
 ### Running it
 

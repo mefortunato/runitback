@@ -1,0 +1,56 @@
+# Tests for every pull request (and every push to main): the Python suite, the wager package's
+# suite, and the web app's type check, build and unit tests. No data is downloaded: tests that need
+# data/<sport> skip themselves.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+
+jobs:
+  python:
+    name: Python (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: simulators, data and server
+            args: tests --ignore=tests/wager
+          - suite: wager models
+            args: tests/wager
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - name: Install
+        run: |
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[data,dev,tune,wager]"
+      - run: pytest -q --durations=10 ${{ matrix.args }}
+
+  web:
+    name: Web app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run: { working-directory: web }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+      - run: npm run build
+      - run: npm test

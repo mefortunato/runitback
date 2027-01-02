@@ -159,13 +159,14 @@ def test_max_new_seasons_fills_in_over_several_builds(tmp_path, spies):
 
 def test_seasons_of_an_equivalent_older_code_are_reused(tmp_path, spies, monkeypatch):
     import runitback.wager.web.build as build_module
+    from runitback.wager.web import equivalent_code
     from runitback.wager.web.build import backtest_key
 
     cache = str(tmp_path / "cache")
     run(tmp_path / "a", cache=cache)
     old = code_hash("toy")
     monkeypatch.setattr(build_module, "code_hash", lambda sport=None: "new code")
-    monkeypatch.setitem(build_module.EQUIVALENT_CODE, "new code", (old,))
+    monkeypatch.setitem(equivalent_code.EQUIVALENT_CODE, "new code", (old,))
 
     # from the previous build and from the cache: nothing backtested, and the
     # seasons are recorded and stored under the new keys
@@ -182,8 +183,17 @@ def test_seasons_of_an_equivalent_older_code_are_reused(tmp_path, spies, monkeyp
     store = DirectoryStore(cache)
     assert all(store.has_season("toy", int(s), key) for s, key in new.items())
 
+    # a season the new code does change is backtested again, the others are not
+    monkeypatch.setattr(build_module, "code_hash", lambda sport=None: "newer code")
+    monkeypatch.setitem(equivalent_code.EQUIVALENT_CODE, "newer code", (old,))
+    monkeypatch.setitem(equivalent_code.CHANGED_SEASONS, "newer code", frozenset({2022}))
+    run(tmp_path / "e", cache=cache)
+    assert spies["backtest"] == [[2022]]
+    spies["backtest"].clear()
+    monkeypatch.setattr(build_module, "code_hash", lambda sport=None: "new code")
+
     # once stored under the new keys the old ones are not needed
-    monkeypatch.delitem(build_module.EQUIVALENT_CODE, "new code")
+    monkeypatch.delitem(equivalent_code.EQUIVALENT_CODE, "new code")
     run(tmp_path / "c", cache=cache)
     assert spies["backtest"] == []
 

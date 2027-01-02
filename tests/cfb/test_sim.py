@@ -99,10 +99,11 @@ def test_api_rejects_unknown_team_and_missing_model(client, monkeypatch, tmp_pat
     assert r.status_code == 503 and "runitback cfb fetch-model" in r.json()["detail"]
 
 
-def test_release_registry(tmp_path):
+def test_release_registry(tmp_path, monkeypatch):
     from runitback.cfb import release
 
-    assert release.LATEST is None and release.MODELS == {}  # nothing released: the image skips the model
+    assert release.LATEST is None or release.LATEST in release.MODELS
+    monkeypatch.setattr(release, "LATEST", None)  # nothing released: the image skips the model
     with pytest.raises(ValueError, match="no college football model"):
         release.fetch_model(tmp_path / "m.pt")
     path, ck = tmp_path / "releases.json", tmp_path / "model.pt"

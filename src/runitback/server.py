@@ -98,6 +98,7 @@ SPORTS = (
     ("wcbb", "WCBB", False),
     ("nhl", "NHL", False),
     ("mlb", "MLB", False),
+    ("epl", "Premier League", False),
 )
 
 

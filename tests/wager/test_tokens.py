@@ -222,6 +222,36 @@ def test_token_options_set_the_token_width(games):
     assert np.isfinite(tokens).all()
 
 
+def test_features_never_seen_in_training_are_ignored(games):
+    """Lines that start after the training seasons have no scale to standardize by: they must
+    not reach the network as raw points (women's college lines start in 2022)."""
+    schema = get_sport("toy_eff").schema
+    table = played(games, schema).copy()
+    last = table[schema.season].max()
+    lines = ["spread", "moneyline", "opp_moneyline", "total_line"]
+    options = dict(market_tokens=True, efficiency=True, sport="toy_eff")
+    before = table[table[schema.season] < last].copy()
+    full = SequenceFeatures.fit(before, schema, 8, **options)
+    assert full.unseen == () or set(full.unseen) == {"_mkt_has_line"}  # every toy game has lines
+
+    before[lines] = np.nan
+    features = SequenceFeatures.fit(before, schema, 8, **options)
+    assert set(features.unseen) == set(MARKET_TOKEN_COLUMNS)
+    after = table[table[schema.season] == last]
+    tokens = pd.DataFrame(features.tokens(after), columns=features.token_columns)
+    assert (tokens[MARKET_TOKEN_COLUMNS] == 0).all().all()
+    # the other columns are standardized as before
+    features.unseen = ()
+    raw = pd.DataFrame(features.tokens(after), columns=features.token_columns)
+    assert raw["_mkt_total"].abs().max() > 10  # what reached the network before
+    others = [c for c in tokens if c not in MARKET_TOKEN_COLUMNS]
+    pd.testing.assert_frame_equal(tokens[others], raw[others])
+    # features saved before the field existed are served as they were trained
+    del features.__dict__["unseen"]
+    pd.testing.assert_frame_equal(
+        pd.DataFrame(features.tokens(after), columns=features.token_columns), raw)
+
+
 def test_antisymmetric_head_is_exactly_antisymmetric():
     torch.manual_seed(0)
     head = PairHead(8, context_dim=3, out_dim=3, antisymmetric=True,
